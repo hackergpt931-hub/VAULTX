@@ -1,20 +1,57 @@
-# VAULTX Permissions, GitHub Actions & F-Droid Guide
+# VAULTX Build, GitHub Actions & F-Droid Guide
 
-## GitHub Actions APK Download
-The workflow `.github/workflows/android-build.yml` runs on every push to `main`/`master`, pull request, and manual `workflow_dispatch`:
-1. Runs `gradle :app:testDebugUnitTest` (unit, crypto, security, and Robolectric Compose UI tests).
-2. Builds `app-debug.apk` (and `app-release.apk` if `KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` GitHub Secrets are configured).
-3. Uploads the APK under **Actions -> Latest Run -> Artifacts -> `VAULTX-debug-apk`**.
+## Requirements
 
-## Manifest Permissions
-1. `android.permission.USE_BIOMETRIC` — Optional hardware-backed fingerprint unlock via Android `BiometricPrompt`.
-2. Zero internet, network, or broad external storage permissions. VAULTX operates 100% offline.
+- **JDK:** 21
+- **Gradle:** `9.3.1` (`gradle/wrapper/gradle-wrapper.properties` specifies `gradle-9.3.1-bin.zip` with `validateDistributionUrl=true`; no binary `gradle-wrapper.jar` is committed in the repository)
+- **Android SDK:** `compileSdk = 36` (minor 1), `targetSdk = 36`, `minSdk = 24`
 
-## F-Droid Inclusion Checklist (Status)
-- [x] Zero proprietary Firebase / Google Play Services runtime dependencies and zero Google Gradle plugins (`google-services` and `secrets` removed).
-- [x] 100% offline with zero network permissions (`INTERNET` and `ACCESS_NETWORK_STATE` removed).
-- [x] `dependenciesInfo { includeInApk = false }` enabled.
-- [x] No binary `gradle-wrapper.jar` blob; `gradle/wrapper/gradle-wrapper.properties` specifies Gradle 9.3.1 with `validateDistributionUrl=true`.
-- [x] Fastlane metadata (`fastlane/metadata/android/en-US/`) and `PRIVACY_POLICY.md` / `SECURITY.md` included.
-- [ ] **Action required before F-Droid MR:** Replace `LICENSE` with the full verbatim Apache-2.0 (or GPL-3.0) license text.
-- [ ] **Action required before F-Droid MR:** Set your final public reverse-domain `applicationId` (e.g., `io.github.<username>.vaultx`) and configure `release` signing to allow unsigned F-Droid builds when keystore env vars are absent.
+## Local Build & Verification Commands
+
+```bash
+# Unit, cryptography, security, and Robolectric Compose UI tests
+gradle :app:testDebugUnitTest --no-daemon
+
+# Build debug APK (uses debug.keystore / debugConfig)
+gradle :app:assembleDebug --no-daemon
+
+# Verify release Kotlin compilation and manifest merging without signing keys
+gradle :app:compileReleaseKotlin :app:processReleaseMainManifest --no-daemon
+```
+
+### Signed Release APK
+
+`app/build.gradle.kts` reads release signing inputs from environment variables:
+
+```bash
+export KEYSTORE_PATH=/path/to/release-upload-key.jks
+export STORE_PASSWORD=...
+export KEY_PASSWORD=...
+gradle :app:assembleRelease --no-daemon
+```
+
+Note: In `app/build.gradle.kts`, `buildTypes.release` binds `signingConfig = signingConfigs.getByName("release")`. Running `:app:assembleRelease` directly without providing a keystore will fail at `:app:validateSigningRelease`. For F-Droid source builds (where F-Droid signs the APK with its own key), see the F-Droid section below.
+
+## GitHub Actions CI
+
+`.github/workflows/android-build.yml` runs on pushes to `main`/`master`, pull requests, and `workflow_dispatch`:
+1. Runs `gradle :app:testDebugUnitTest --no-daemon`.
+2. Builds `app-debug.apk` and uploads it as artifact `VAULTX-debug-apk`.
+3. Runs `gradle :app:compileReleaseKotlin :app:processReleaseMainManifest --no-daemon` with zero private secrets.
+4. Builds and uploads `VAULTX-release-apk` **only** if `KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` secrets are configured.
+
+## Manifest Permissions Audit
+
+- **Declared in `app/src/main/AndroidManifest.xml`:** `android.permission.USE_BIOMETRIC`
+- **Merged via AndroidX libraries:** `android.permission.USE_FINGERPRINT` (`androidx.biometric`) and `${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` (`androidx.core`)
+- **Network / Tracking / Storage:** None (`INTERNET`, `ACCESS_NETWORK_STATE`, `READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE` are absent).
+
+## F-Droid Readiness Notes
+
+- **License:** Full official Apache-2.0 text is present in `LICENSE`.
+- **Dependencies:** `releaseRuntimeClasspath` uses 100% open-source Maven dependencies (zero Firebase, Play Services, Ads, or proprietary tracking SDKs). Note: unused template catalog entries remain commented/unreferenced in `gradle/libs.versions.toml` and `app/build.gradle.kts`.
+- **Metadata:** `dependenciesInfo { includeInApk = false; includeInBundle = false }` strips Google's binary dependency-info block. `isCrunchPngs = false` is enabled on `release`.
+- **Fastlane:** `fastlane/metadata/android/en-US/` contains `title.txt`, `short_description.txt`, `full_description.txt`, `changelogs/1.txt`, and `images/icon.png` (`512x512`). Phone/tablet screenshots (`images/phoneScreenshots/*.png`) should be captured on a real device/emulator before submitting the merge request.
+- **Release Signing for F-Droid:** Either make `signingConfig` conditional on keystore existence in your standalone upstream repository before tagging `v1.0`, or strip the `signingConfig = signingConfigs.getByName("release")` line in the `fdroiddata` recipe's `prebuild` hook.
+- **Application ID & Namespace:** Current `applicationId` is `com.aistudio.vaultx.kmpqrz` (`namespace = "com.example"`). Finalize your permanent public `applicationId` before tagging the first F-Droid release, as package IDs cannot be changed after publication without losing upgrade continuity.
+- **Reproducible Builds:** Deterministic Gradle flags (`isCrunchPngs = false`, `dependenciesInfo` disabled) are configured, but byte-for-byte reproducibility has not yet been verified via `fdroid build` / `diffoscope` across independent environments.

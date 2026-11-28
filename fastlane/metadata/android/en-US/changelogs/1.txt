@@ -1,0 +1,9 @@
+Initial public release of VAULTX (v1.0).
+
+- Offline-first encrypted vault using Argon2id + AES-256-GCM (2-tier DEK/KEK hierarchy).
+- Recovery key and optional Android Keystore biometric unlock.
+- 12 built-in secret categories, folders, favorites, search, and secure notes.
+- CSPRNG password generator with live entropy estimation.
+- Local on-device Security Center (weak, empty, reused, and duplicate credential audit).
+- Encrypted .vaultx backup/restore and user-initiated CSV import/export.
+- Zero internet permissions, zero trackers, zero ads.

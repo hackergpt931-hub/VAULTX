@@ -62,6 +62,9 @@ jobs:
       - name: Build Debug APK for Testing
         run: gradle :app:assembleDebug --no-daemon
 
+      - name: Verify Release Compilation & Manifest Merge (no secrets required)
+        run: gradle :app:compileReleaseKotlin :app:processReleaseMainManifest --no-daemon
+
       - name: Build Signed Release APK (if keystore secrets configured)
         id: release_build
         env:
