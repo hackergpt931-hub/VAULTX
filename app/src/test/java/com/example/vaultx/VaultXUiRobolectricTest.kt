@@ -12,6 +12,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import com.example.MainActivity
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -27,9 +28,9 @@ class VaultXUiRobolectricTest {
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @Test
-    fun `flag secure is enabled on activity window and onboarding reaches dashboard and locks`() {
-        val flags = composeRule.activity.window.attributes.flags
-        assertTrue((flags and WindowManager.LayoutParams.FLAG_SECURE) != 0)
+    fun `flag secure toggles cleanly, home tab always returns to dashboard, and lock works`() {
+        val initialFlags = composeRule.activity.window.attributes.flags
+        assertTrue((initialFlags and WindowManager.LayoutParams.FLAG_SECURE) != 0)
 
         composeRule.waitUntil(timeoutMillis = 10000) {
             composeRule.onAllNodesWithTag("welcome_create_vault_button").fetchSemanticsNodes().isNotEmpty()
@@ -72,7 +73,38 @@ class VaultXUiRobolectricTest {
         // Should now be on Dashboard
         composeRule.onNodeWithTag("dashboard_security_card").assertIsDisplayed()
 
-        // Navigate to Password Generator and copy password
+        // Regression test: Dashboard -> Audit -> Notes -> Home must land on Dashboard (NOT Audit)
+        composeRule.onNodeWithTag("dashboard_security_card").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("nav_notes").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("nav_dashboard").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("dashboard_security_card").assertIsDisplayed()
+
+        // Regression test: Disabling FLAG_SECURE in Settings clears Window FLAG_SECURE
+        composeRule.onNodeWithTag("dashboard_settings_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_flag_secure_switch")
+            .performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("confirm_disable_flag_secure_button").performClick()
+        composeRule.waitUntil(timeoutMillis = 5000) {
+            (composeRule.activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) == 0
+        }
+        assertFalse((composeRule.activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) != 0)
+
+        // Re-enable FLAG_SECURE and verify Generator + Clipboard security banner
+        composeRule.onNodeWithTag("settings_flag_secure_switch")
+            .performScrollTo()
+            .performClick()
+        composeRule.waitUntil(timeoutMillis = 5000) {
+            (composeRule.activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) != 0
+        }
+        composeRule.onNodeWithTag("top_bar_back_button").performClick()
+        composeRule.waitForIdle()
+
         composeRule.onNodeWithTag("nav_generator").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("copy_generated_password_button").performClick()
@@ -83,7 +115,6 @@ class VaultXUiRobolectricTest {
         assertTrue(clipboard.hasPrimaryClip())
         composeRule.onNodeWithTag("clipboard_status_banner").assertIsDisplayed()
 
-        // Clear clipboard and lock vault
         composeRule.onNodeWithTag("clear_clipboard_now_button").performClick()
         composeRule.onNodeWithTag("lock_vault_button").performClick()
         composeRule.waitForIdle()

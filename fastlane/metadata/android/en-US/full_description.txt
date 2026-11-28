@@ -1,4 +1,4 @@
-VAULTX is a privacy-first, offline-first personal password and sensitive secret manager built natively with Kotlin and Jetpack Compose.
+VAULTX is a privacy-first, 100% offline personal password and sensitive secret manager built natively with Kotlin and Jetpack Compose.
 
 Features:
 - Argon2id key derivation with unique salts and AES-256-GCM authenticated encryption.
@@ -7,5 +7,4 @@ Features:
 - Cryptographically secure password generator (SecureRandom) with entropy scoring.
 - On-device local Security Center auditing weak, reused, empty, and duplicate credentials.
 - Encrypted .vaultx backups via Storage Access Framework and Share Sheet, plus CSV import/export.
-- Optional client-encrypted zero-knowledge HTTPS/WebDAV sync via WorkManager.
-- Zero ads, zero analytics, zero tracking SDKs, and full offline functionality.
+- Zero internet permissions, zero ads, zero analytics, and zero tracking SDKs.

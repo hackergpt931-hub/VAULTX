@@ -18,7 +18,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.LockClock
@@ -29,6 +28,9 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -64,7 +66,6 @@ fun SettingsScreen(
     onDisableBiometrics: () -> Unit,
     onRotateMasterPassword: (CharArray, CharArray, KdfParams, (String) -> Unit) -> Unit,
     onOpenBackupRestore: () -> Unit,
-    onOpenCloudSync: () -> Unit,
     onBack: () -> Unit,
     onLockNow: () -> Unit,
 ) {
@@ -100,17 +101,15 @@ fun SettingsScreen(
                 // Auto-Lock & Session
                 SettingsSectionCard(title = "Auto-Lock & Session", icon = Icons.Rounded.LockClock) {
                     Text("Inactivity Auto-Lock", style = MaterialTheme.typography.labelLarge)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                        listOf(0 to "Bg", 30 to "30s", 120 to "2m", 300 to "5m").forEach { (sec, label) ->
-                            TextButton(
+                    val autoLockOptions = listOf(0 to "Bg", 30 to "30s", 120 to "2m", 300 to "5m")
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        autoLockOptions.forEachIndexed { index, (sec, label) ->
+                            SegmentedButton(
+                                selected = settings.autoLockTimeoutSeconds == sec,
                                 onClick = { onSetAutoLockTimeout(sec) },
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Text(
-                                    text = if (settings.autoLockTimeoutSeconds == sec) "✓ $label" else label,
-                                    color = if (settings.autoLockTimeoutSeconds == sec) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                                shape = SegmentedButtonDefaults.itemShape(index = index, count = autoLockOptions.size),
+                                label = { Text(label) },
+                            )
                         }
                     }
                     SettingsSwitchRow(
@@ -123,17 +122,15 @@ fun SettingsScreen(
                 // Clipboard & Screen Protection
                 SettingsSectionCard(title = "Clipboard & Screen Protection", icon = Icons.Rounded.ScreenshotMonitor) {
                     Text("Clipboard Auto-Clear Timer", style = MaterialTheme.typography.labelLarge)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                        listOf(10 to "10s", 30 to "30s", 60 to "60s", 0 to "Off").forEach { (sec, label) ->
-                            TextButton(
+                    val clipboardOptions = listOf(10 to "10s", 30 to "30s", 60 to "60s", 0 to "Off")
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        clipboardOptions.forEachIndexed { index, (sec, label) ->
+                            SegmentedButton(
+                                selected = settings.clipboardClearSeconds == sec,
                                 onClick = { onSetClipboardTimeout(sec) },
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Text(
-                                    text = if (settings.clipboardClearSeconds == sec) "✓ $label" else label,
-                                    color = if (settings.clipboardClearSeconds == sec) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                                shape = SegmentedButtonDefaults.itemShape(index = index, count = clipboardOptions.size),
+                                label = { Text(label) },
+                            )
                         }
                     }
                     SettingsSwitchRow(
@@ -185,8 +182,8 @@ fun SettingsScreen(
                     }
                 }
 
-                // Data Management Links
-                SettingsSectionCard(title = "Backup & Synchronization", icon = Icons.Rounded.Backup) {
+                // Backup & Portability
+                SettingsSectionCard(title = "Backup & Data Portability", icon = Icons.Rounded.Backup) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
@@ -198,35 +195,21 @@ fun SettingsScreen(
                         Text("Backup, Restore & CSV Import/Export", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                         Icon(Icons.Rounded.ChevronRight, contentDescription = null)
                     }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(onClick = onOpenCloudSync)
-                            .padding(vertical = 8.dp)
-                            .testTag("settings_cloud_sync_link"),
-                    ) {
-                        Icon(Icons.Rounded.CloudSync, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Optional Zero-Knowledge Cloud Sync", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                        Icon(Icons.Rounded.ChevronRight, contentDescription = null)
-                    }
                 }
 
                 // Appearance
                 SettingsSectionCard(title = "Appearance", icon = Icons.Rounded.Palette) {
                     Text("Theme Mode", style = MaterialTheme.typography.labelLarge)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        AppThemeMode.entries.forEach { mode ->
-                            TextButton(
+                    val modes = AppThemeMode.entries
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        modes.forEachIndexed { index, mode ->
+                            val label = mode.name.lowercase().replaceFirstChar { it.uppercase() }
+                            SegmentedButton(
+                                selected = settings.themeMode == mode,
                                 onClick = { onSetThemeMode(mode) },
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Text(
-                                    text = if (settings.themeMode == mode) "✓ ${mode.name}" else mode.name,
-                                    color = if (settings.themeMode == mode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                                shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
+                                label = { Text(label) },
+                            )
                         }
                     }
                     SettingsSwitchRow(
@@ -239,7 +222,7 @@ fun SettingsScreen(
                 // Privacy & Open Source Info
                 SettingsSectionCard(title = "Privacy & Security Architecture", icon = Icons.Rounded.PrivacyTip) {
                     Text(
-                        text = "VAULTX is open-source, contains zero ads, zero analytics, and zero trackers. No security tool can claim 100% immunity against a compromised OS, so always protect your device passcode.",
+                        text = "VAULTX is 100% offline, open-source, requests zero network permissions, and contains zero ads, analytics, or trackers. Always protect your device passcode.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -266,6 +249,7 @@ fun SettingsScreen(
                         onSetFlagSecure(false)
                         showDisableFlagSecureWarning = false
                     },
+                    modifier = Modifier.testTag("confirm_disable_flag_secure_button"),
                 ) { Text("Disable Anyway", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
@@ -360,7 +344,7 @@ fun SettingsScreen(
                     "• KDF: Argon2id (RFC 9106) with 16-byte CSPRNG salt\n" +
                         "• Encryption: AES-256-GCM with unique 96-bit IVs & AAD\n" +
                         "• Key Hierarchy: DEK wrapped by Password KEK, Recovery KEK, and optional Android Keystore Biometric KEK\n" +
-                        "• Permissions: USE_BIOMETRIC (optional unlock), INTERNET & ACCESS_NETWORK_STATE (unused unless optional Zero-Knowledge Sync is enabled)\n" +
+                        "• Permissions: USE_BIOMETRIC (optional hardware unlock only). Zero internet, network, or storage permissions.\n" +
                         "• Storage Backup: android:allowBackup=false",
                     style = MaterialTheme.typography.bodySmall,
                 )

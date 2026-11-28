@@ -3,7 +3,6 @@ package com.example.vaultx.crypto
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.security.SecureRandom
-import java.util.Base64
 import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
@@ -17,8 +16,6 @@ object AesGcmCipher {
     private const val ENVELOPE_PREFIX = "vx1"
 
     private val secureRandom = SecureRandom()
-    private val encoder = Base64.getUrlEncoder().withoutPadding()
-    private val decoder = Base64.getUrlDecoder()
 
     fun encryptBytes(
         plaintext: ByteArray,
@@ -34,7 +31,7 @@ object AesGcmCipher {
         cipher.init(Cipher.ENCRYPT_MODE, keySpec, gcmSpec)
         cipher.updateAAD(aad.toByteArray(StandardCharsets.UTF_8))
         val ciphertext = cipher.doFinal(plaintext)
-        return "$ENVELOPE_PREFIX:$keyVersion:${encoder.encodeToString(iv)}:${encoder.encodeToString(ciphertext)}"
+        return "$ENVELOPE_PREFIX:$keyVersion:${UrlBase64.encode(iv)}:${UrlBase64.encode(ciphertext)}"
     }
 
     fun decryptBytes(
@@ -51,7 +48,7 @@ object AesGcmCipher {
             ?: throw CorruptedVaultDataException("Invalid key version in envelope.")
 
         val iv = try {
-            decoder.decode(parts[2])
+            UrlBase64.decode(parts[2])
         } catch (e: IllegalArgumentException) {
             throw CorruptedVaultDataException("Malformed IV in envelope.", e)
         }
@@ -60,7 +57,7 @@ object AesGcmCipher {
         }
 
         val ciphertext = try {
-            decoder.decode(parts[3])
+            UrlBase64.decode(parts[3])
         } catch (e: IllegalArgumentException) {
             throw CorruptedVaultDataException("Malformed ciphertext in envelope.", e)
         }
@@ -111,7 +108,98 @@ object AesGcmCipher {
         return digest.joinToString("") { "%02x".format(it) }
     }
 
-    fun encodeBase64(bytes: ByteArray): String = encoder.encodeToString(bytes)
+    fun encodeBase64(bytes: ByteArray): String = UrlBase64.encode(bytes)
 
-    fun decodeBase64(value: String): ByteArray = decoder.decode(value)
+    fun decodeBase64(value: String): ByteArray = UrlBase64.decode(value)
+
+    private object UrlBase64 {
+        private const val ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+        private val DECODE_TABLE = IntArray(128) { -1 }.apply {
+            ALPHABET.forEachIndexed { index, ch -> this[ch.code] = index }
+        }
+
+        fun encode(input: ByteArray): String {
+            if (input.isEmpty()) return ""
+            val out = StringBuilder(((input.size + 2) / 3) * 4)
+            var i = 0
+            while (i + 2 < input.size) {
+                val b0 = input[i].toInt() and 0xFF
+                val b1 = input[i + 1].toInt() and 0xFF
+                val b2 = input[i + 2].toInt() and 0xFF
+                out.append(ALPHABET[b0 ushr 2])
+                out.append(ALPHABET[((b0 and 0x03) shl 4) or (b1 ushr 4)])
+                out.append(ALPHABET[((b1 and 0x0F) shl 2) or (b2 ushr 6)])
+                out.append(ALPHABET[b2 and 0x3F])
+                i += 3
+            }
+            val rem = input.size - i
+            if (rem == 1) {
+                val b0 = input[i].toInt() and 0xFF
+                out.append(ALPHABET[b0 ushr 2])
+                out.append(ALPHABET[(b0 and 0x03) shl 4])
+            } else if (rem == 2) {
+                val b0 = input[i].toInt() and 0xFF
+                val b1 = input[i + 1].toInt() and 0xFF
+                out.append(ALPHABET[b0 ushr 2])
+                out.append(ALPHABET[((b0 and 0x03) shl 4) or (b1 ushr 4)])
+                out.append(ALPHABET[(b1 and 0x0F) shl 2])
+            }
+            return out.toString()
+        }
+
+        fun decode(input: String): ByteArray {
+            if (input.isEmpty()) return ByteArray(0)
+            var end = input.length
+            var paddingCount = 0
+            while (end > 0 && input[end - 1] == '=') {
+                end--
+                paddingCount++
+            }
+            if (paddingCount > 2 || (paddingCount > 0 && input.length % 4 != 0)) {
+                throw IllegalArgumentException("Invalid base64 padding.")
+            }
+            if (end % 4 == 1) {
+                throw IllegalArgumentException("Invalid base64 length.")
+            }
+            val outLen = (end / 4) * 3 + when (end % 4) {
+                2 -> 1
+                3 -> 2
+                else -> 0
+            }
+            val out = ByteArray(outLen)
+            var inIdx = 0
+            var outIdx = 0
+            while (inIdx + 3 < end) {
+                val c0 = decodeChar(input[inIdx])
+                val c1 = decodeChar(input[inIdx + 1])
+                val c2 = decodeChar(input[inIdx + 2])
+                val c3 = decodeChar(input[inIdx + 3])
+                out[outIdx++] = ((c0 shl 2) or (c1 ushr 4)).toByte()
+                out[outIdx++] = (((c1 and 0x0F) shl 4) or (c2 ushr 2)).toByte()
+                out[outIdx++] = (((c2 and 0x03) shl 6) or c3).toByte()
+                inIdx += 4
+            }
+            val rem = end - inIdx
+            if (rem == 2) {
+                val c0 = decodeChar(input[inIdx])
+                val c1 = decodeChar(input[inIdx + 1])
+                out[outIdx] = ((c0 shl 2) or (c1 ushr 4)).toByte()
+            } else if (rem == 3) {
+                val c0 = decodeChar(input[inIdx])
+                val c1 = decodeChar(input[inIdx + 1])
+                val c2 = decodeChar(input[inIdx + 2])
+                out[outIdx++] = ((c0 shl 2) or (c1 ushr 4)).toByte()
+                out[outIdx] = (((c1 and 0x0F) shl 4) or (c2 ushr 2)).toByte()
+            }
+            return out
+        }
+
+        private fun decodeChar(ch: Char): Int {
+            val code = ch.code
+            if (code >= 128) throw IllegalArgumentException("Illegal base64 character: $ch")
+            val mapped = DECODE_TABLE[code]
+            if (mapped < 0) throw IllegalArgumentException("Illegal base64 character: $ch")
+            return mapped
+        }
+    }
 }

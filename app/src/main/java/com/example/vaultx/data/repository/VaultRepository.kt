@@ -36,7 +36,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.nio.charset.StandardCharsets
 import java.util.Arrays
 import java.util.UUID
 import javax.crypto.Cipher
@@ -581,6 +580,24 @@ class VaultRepository(
         }
     }
 
+    suspend fun renameCustomCategory(categoryId: String, newName: String) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val trimmed = newName.trim()
+            require(trimmed.isNotEmpty()) { "Category name cannot be blank." }
+            val existing = database.customCategoryDao().getAllCategories().firstOrNull { it.id == categoryId }
+                ?: return@withLock
+            database.customCategoryDao().upsertCategory(existing.copy(name = trimmed))
+            refreshInMemoryStateLocked()
+        }
+    }
+
+    suspend fun deleteCustomCategoryPreservingEntries(categoryId: String) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            database.deleteCustomCategorySafely(categoryId, BuiltInCategory.CUSTOM.id)
+            refreshInMemoryStateLocked()
+        }
+    }
+
     suspend fun applyRestoredSnapshot(
         snapshot: VaultSnapshotPayload,
         mode: RestoreMode,
@@ -708,19 +725,6 @@ class VaultRepository(
             refreshInMemoryStateLocked()
             entities.size
         }
-    }
-
-    fun deriveSyncKey(): ByteArray? {
-        val key = activeKey ?: return null
-        if (!key.isActive()) return null
-        val vaultId = _activeVaultId.value
-        if (vaultId.isBlank()) return null
-        return Argon2Kdf.hkdfSha256(
-            ikm = key.unsafeBytes(),
-            salt = vaultId.toByteArray(StandardCharsets.UTF_8),
-            info = "vaultx-zk-sync-v1".toByteArray(StandardCharsets.UTF_8),
-            outputLength = 32,
-        )
     }
 
     fun analyzeSecurity(

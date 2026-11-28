@@ -4,7 +4,9 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
 import androidx.room.withTransaction
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
@@ -12,9 +14,8 @@ import androidx.room.withTransaction
         VaultEntryEntity::class,
         FolderEntity::class,
         CustomCategoryEntity::class,
-        SyncMetadataEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class VaultDatabase : RoomDatabase() {
@@ -22,12 +23,18 @@ abstract class VaultDatabase : RoomDatabase() {
     abstract fun vaultEntryDao(): VaultEntryDao
     abstract fun folderDao(): FolderDao
     abstract fun customCategoryDao(): CustomCategoryDao
-    abstract fun syncMetadataDao(): SyncMetadataDao
 
     suspend fun deleteFolderSafely(folderId: String) {
         withTransaction {
             vaultEntryDao().detachEntriesFromFolder(folderId)
             folderDao().deleteFolderById(folderId)
+        }
+    }
+
+    suspend fun deleteCustomCategorySafely(categoryId: String, fallbackCategoryId: String) {
+        withTransaction {
+            vaultEntryDao().reassignEntriesCategory(categoryId, fallbackCategoryId)
+            customCategoryDao().deleteCategoryById(categoryId)
         }
     }
 
@@ -61,6 +68,12 @@ abstract class VaultDatabase : RoomDatabase() {
     companion object {
         private const val DB_NAME = "vaultx_encrypted.db"
 
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP TABLE IF EXISTS sync_metadata")
+            }
+        }
+
         @Volatile
         private var instance: VaultDatabase? = null
 
@@ -70,7 +83,10 @@ abstract class VaultDatabase : RoomDatabase() {
                     context.applicationContext,
                     VaultDatabase::class.java,
                     DB_NAME,
-                ).build().also { instance = it }
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .build()
+                    .also { instance = it }
             }
         }
     }

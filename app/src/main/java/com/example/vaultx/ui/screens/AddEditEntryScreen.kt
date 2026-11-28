@@ -40,6 +40,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -142,9 +143,9 @@ fun AddEditEntryScreen(
     var phone by remember { mutableStateOf(p.phone) }
     var address by remember { mutableStateOf(p.address) }
 
-    val tags = remember { mutableStateListOf<String>().apply { addAll(p.tags) } }
+    val tags = remember(existingEntry?.id) { mutableStateListOf<String>().apply { addAll(p.tags) } }
     var newTagInput by remember { mutableStateOf("") }
-    val customFields = remember { mutableStateListOf<CustomField>().apply { addAll(p.customFields) } }
+    val customFields = remember(existingEntry?.id) { mutableStateListOf<CustomField>().apply { addAll(p.customFields) } }
 
     var showSecret by remember { mutableStateOf(false) }
 
@@ -400,37 +401,48 @@ fun AddEditEntryScreen(
                         Text("Add Field")
                     }
                 }
-                customFields.forEachIndexed { idx, cf ->
-                    Surface(
-                        shape = MaterialTheme.shapes.small,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                OutlinedTextField(
-                                    value = cf.label,
-                                    onValueChange = { customFields[idx] = cf.copy(label = it) },
-                                    label = { Text("Field Label") },
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                IconButton(onClick = { customFields.removeAt(idx) }) {
-                                    Icon(Icons.Rounded.Delete, contentDescription = "Remove custom field")
+                customFields.forEach { cf ->
+                    key(cf.id) {
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    OutlinedTextField(
+                                        value = cf.label,
+                                        onValueChange = { updatedLabel ->
+                                            val index = customFields.indexOfFirst { it.id == cf.id }
+                                            if (index >= 0) customFields[index] = customFields[index].copy(label = updatedLabel)
+                                        },
+                                        label = { Text("Field Label") },
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    IconButton(onClick = { customFields.removeAll { it.id == cf.id } }) {
+                                        Icon(Icons.Rounded.Delete, contentDescription = "Remove custom field")
+                                    }
                                 }
-                            }
-                            OutlinedTextField(
-                                value = cf.value,
-                                onValueChange = { customFields[idx] = cf.copy(value = it) },
-                                label = { Text("Value") },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(
-                                    checked = cf.isSecret,
-                                    onCheckedChange = { customFields[idx] = cf.copy(isSecret = it) },
+                                OutlinedTextField(
+                                    value = cf.value,
+                                    onValueChange = { updatedValue ->
+                                        val index = customFields.indexOfFirst { it.id == cf.id }
+                                        if (index >= 0) customFields[index] = customFields[index].copy(value = updatedValue)
+                                    },
+                                    label = { Text("Value") },
+                                    modifier = Modifier.fillMaxWidth(),
                                 )
-                                Text("Mask as sensitive field", style = MaterialTheme.typography.bodySmall)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Checkbox(
+                                        checked = cf.isSecret,
+                                        onCheckedChange = { updatedSecret ->
+                                            val index = customFields.indexOfFirst { it.id == cf.id }
+                                            if (index >= 0) customFields[index] = customFields[index].copy(isSecret = updatedSecret)
+                                        },
+                                    )
+                                    Text("Mask as sensitive field", style = MaterialTheme.typography.bodySmall)
+                                }
                             }
                         }
                     }

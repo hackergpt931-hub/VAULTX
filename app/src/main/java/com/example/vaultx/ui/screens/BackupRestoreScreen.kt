@@ -21,19 +21,26 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Backup
-import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,10 +56,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.example.ui.theme.VaultMonoTextStyle
 import com.example.vaultx.data.backup.RestoreMode
 import com.example.vaultx.ui.components.VaultTopBar
 import com.example.vaultx.ui.viewmodel.VaultUiState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -61,12 +71,17 @@ import java.util.Locale
 fun BackupRestoreScreen(
     uiState: VaultUiState,
     isVaultUnlocked: Boolean,
-    onBuildEncryptedBackup: (CharArray) -> Result<String>,
-    onCreateShareIntent: (String) -> Intent,
+    onBuildEncryptedBackup: suspend (CharArray) -> Result<String>,
+    onMarkBackupCompleted: () -> Unit,
+    onReportError: (String) -> Unit,
+    onCreateShareIntent: suspend (String) -> Intent,
     onInspectBackupUri: (Uri) -> Unit,
     onDecryptBackup: (CharArray) -> Unit,
     onApplyRestore: (RestoreMode, CharArray?) -> Unit,
     onClearPendingBackup: () -> Unit,
+    onDismissRestoredRecoveryKey: () -> Unit,
+    onCopyRecoveryKey: (String) -> Unit,
+    onBuildRecoveryKitText: (String) -> String,
     onPreviewCsvImport: (Uri) -> Unit,
     onConfirmCsvImport: (Boolean) -> Unit,
     onDismissCsvPreview: () -> Unit,
@@ -80,6 +95,7 @@ fun BackupRestoreScreen(
 
     var showExportBackupDialog by remember { mutableStateOf(false) }
     var shareAfterExport by remember { mutableStateOf(false) }
+    var isEncryptingBackup by remember { mutableStateOf(false) }
     var pendingExportJson by remember { mutableStateOf<String?>(null) }
 
     var showCsvExportAuthDialog by remember { mutableStateOf(false) }
@@ -92,10 +108,20 @@ fun BackupRestoreScreen(
         val json = pendingExportJson
         pendingExportJson = null
         if (uri != null && json != null) {
-            runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(json.toByteArray())
+            scope.launch {
+                val writeResult = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val out = context.contentResolver.openOutputStream(uri)
+                            ?: error("Could not open destination file for writing.")
+                        out.use { stream ->
+                            stream.write(json.toByteArray(Charsets.UTF_8))
+                            stream.flush()
+                        }
+                    }
                 }
+                writeResult
+                    .onSuccess { onMarkBackupCompleted() }
+                    .onFailure { err -> onReportError(err.message ?: "Failed to save encrypted backup.") }
             }
         }
     }
@@ -118,9 +144,42 @@ fun BackupRestoreScreen(
         val csv = csvExportPreviewContent
         csvExportPreviewContent = null
         if (uri != null && csv != null) {
-            runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(csv.toByteArray())
+            scope.launch {
+                val writeResult = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val out = context.contentResolver.openOutputStream(uri)
+                            ?: error("Could not open CSV destination for writing.")
+                        out.use { stream ->
+                            stream.write(csv.toByteArray(Charsets.UTF_8))
+                            stream.flush()
+                        }
+                    }
+                }
+                writeResult.onFailure { err ->
+                    onReportError(err.message ?: "Failed to write CSV export file.")
+                }
+            }
+        }
+    }
+
+    val saveRecoveryKitLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/plain"),
+    ) { uri: Uri? ->
+        val recKey = uiState.newlyRestoredRecoveryKey
+        if (uri != null && recKey != null) {
+            scope.launch {
+                val content = onBuildRecoveryKitText(recKey)
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        val out = context.contentResolver.openOutputStream(uri)
+                            ?: error("Unable to open Recovery Kit file.")
+                        out.use { stream ->
+                            stream.write(content.toByteArray(Charsets.UTF_8))
+                            stream.flush()
+                        }
+                    }
+                }.onFailure { err ->
+                    onReportError(err.message ?: "Failed to export Recovery Kit.")
                 }
             }
         }
@@ -145,8 +204,52 @@ fun BackupRestoreScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier.widthIn(max = 640.dp),
             ) {
-                // Local Encrypted Backup Card
                 if (isVaultUnlocked) {
+                    val lastTs = uiState.settings.lastBackupTimestamp
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = if (lastTs != null) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+                        } else {
+                            MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.35f)
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (lastTs != null) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                            else MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f),
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(14.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (lastTs != null) Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber,
+                                contentDescription = null,
+                                tint = if (lastTs != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary,
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    text = if (lastTs != null) {
+                                        val formatted = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(lastTs))
+                                        "Last encrypted backup: $formatted"
+                                    } else {
+                                        "No encrypted backup created yet"
+                                    },
+                                    style = MaterialTheme.typography.titleSmall,
+                                )
+                                Text(
+                                    text = "${uiState.entries.size} entries · ${uiState.folders.size} folders ready for offline export",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+
+                    // Local Encrypted Backup Card
                     Surface(
                         shape = MaterialTheme.shapes.medium,
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -166,6 +269,7 @@ fun BackupRestoreScreen(
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Button(
+                                    enabled = !isEncryptingBackup,
                                     onClick = {
                                         shareAfterExport = false
                                         showExportBackupDialog = true
@@ -174,11 +278,16 @@ fun BackupRestoreScreen(
                                         .weight(1f)
                                         .testTag("export_local_backup_button"),
                                 ) {
-                                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    if (isEncryptingBackup) {
+                                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                    } else {
+                                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    }
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Save to Device")
+                                    Text(if (isEncryptingBackup) "Encrypting..." else "Save to Device")
                                 }
                                 OutlinedButton(
+                                    enabled = !isEncryptingBackup,
                                     onClick = {
                                         shareAfterExport = true
                                         showExportBackupDialog = true
@@ -193,7 +302,7 @@ fun BackupRestoreScreen(
                                 }
                             }
                             Text(
-                                text = "Use Share Sheet to manually upload your already-encrypted .vaultx file to Google Drive, Telegram Saved Messages, or any document provider.",
+                                text = "Use Share Sheet to transfer your already-encrypted .vaultx file to external storage, another device, or personal document apps.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -201,7 +310,7 @@ fun BackupRestoreScreen(
                     }
                 }
 
-                // Restore Card (available even when uninitialized!)
+                // Restore Card (available when uninitialized or unlocked)
                 Surface(
                     shape = MaterialTheme.shapes.medium,
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -220,6 +329,7 @@ fun BackupRestoreScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         OutlinedButton(
+                            enabled = !uiState.isBusy,
                             onClick = { openEncryptedBackupLauncher.launch(arrayOf("*/*")) },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -242,7 +352,7 @@ fun BackupRestoreScreen(
                     ) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Rounded.CloudUpload, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
+                                Icon(Icons.Rounded.UploadFile, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text("CSV Import & Plaintext Export", style = MaterialTheme.typography.titleMedium)
                             }
@@ -336,15 +446,27 @@ fun BackupRestoreScreen(
                         backupPass = ""
                         backupPassConfirm = ""
                         showExportBackupDialog = false
-                        val res = onBuildEncryptedBackup(chars)
-                        res.onSuccess { json ->
-                            if (shareAfterExport) {
-                                val intent = onCreateShareIntent(json)
-                                context.startActivity(Intent.createChooser(intent, "Share Encrypted VAULTX Backup"))
-                            } else {
-                                pendingExportJson = json
-                                val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
-                                saveEncryptedBackupLauncher.launch("vaultx_backup_$stamp.vaultx")
+                        isEncryptingBackup = true
+                        scope.launch {
+                            val res = onBuildEncryptedBackup(chars)
+                            isEncryptingBackup = false
+                            res.onSuccess { json ->
+                                if (shareAfterExport) {
+                                    runCatching {
+                                        val intent = onCreateShareIntent(json)
+                                        context.startActivity(Intent.createChooser(intent, "Share Encrypted VAULTX Backup"))
+                                    }.onSuccess {
+                                        onMarkBackupCompleted()
+                                    }.onFailure { err ->
+                                        onReportError(err.message ?: "Failed to share encrypted backup.")
+                                    }
+                                } else {
+                                    pendingExportJson = json
+                                    val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+                                    saveEncryptedBackupLauncher.launch("vaultx_backup_$stamp.vaultx")
+                                }
+                            }.onFailure { err ->
+                                onReportError(err.message ?: "Failed to build encrypted backup.")
                             }
                         }
                     },
@@ -404,18 +526,15 @@ fun BackupRestoreScreen(
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         } else {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(
-                                    onClick = { selectedMode = RestoreMode.MERGE },
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Text(if (selectedMode == RestoreMode.MERGE) "✓ Merge" else "Merge")
-                                }
-                                OutlinedButton(
-                                    onClick = { selectedMode = RestoreMode.REPLACE },
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Text(if (selectedMode == RestoreMode.REPLACE) "✓ Replace" else "Replace")
+                            val modes = RestoreMode.entries
+                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                modes.forEachIndexed { index, mode ->
+                                    SegmentedButton(
+                                        selected = selectedMode == mode,
+                                        onClick = { selectedMode = mode },
+                                        shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
+                                        label = { Text(if (mode == RestoreMode.MERGE) "Merge" else "Replace") },
+                                    )
                                 }
                             }
                             if (selectedMode == RestoreMode.REPLACE) {
@@ -431,13 +550,13 @@ fun BackupRestoreScreen(
             confirmButton = {
                 if (pending.decryptedSnapshot == null) {
                     TextButton(
-                        enabled = restorePass.isNotEmpty(),
+                        enabled = !uiState.isBusy && restorePass.isNotEmpty(),
                         onClick = {
                             val chars = restorePass.toCharArray()
                             restorePass = ""
                             onDecryptBackup(chars)
                         },
-                    ) { Text("Verify & Decrypt") }
+                    ) { Text(if (uiState.isBusy) "Decrypting..." else "Verify & Decrypt") }
                 } else {
                     val canApply = if (!isVaultUnlocked) {
                         freshMasterPass.length >= 10
@@ -445,17 +564,68 @@ fun BackupRestoreScreen(
                         selectedMode == RestoreMode.MERGE || confirmReplace
                     }
                     TextButton(
-                        enabled = canApply,
+                        enabled = !uiState.isBusy && canApply,
                         onClick = {
                             val mp = if (!isVaultUnlocked) freshMasterPass.toCharArray() else null
                             freshMasterPass = ""
                             onApplyRestore(selectedMode, mp)
                         },
-                    ) { Text("Restore Now") }
+                    ) { Text(if (uiState.isBusy) "Restoring..." else "Restore Now") }
                 }
             },
             dismissButton = {
                 TextButton(onClick = onClearPendingBackup) { Text("Cancel") }
+            },
+        )
+    }
+
+    // Dialog: Show Newly Generated Recovery Key after fresh-device restore
+    uiState.newlyRestoredRecoveryKey?.let { recKey ->
+        AlertDialog(
+            onDismissRequest = onDismissRestoredRecoveryKey,
+            icon = { Icon(Icons.Rounded.Key, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+            title = { Text("Save Your New Recovery Key") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "A new vault was initialized for this device during restore. Save this Recovery Key offline — without it or your Master Password, this device vault cannot be unlocked.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = recKey,
+                            style = VaultMonoTextStyle,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(12.dp),
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { onCopyRecoveryKey(recKey) },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Copy")
+                        }
+                        OutlinedButton(
+                            onClick = { saveRecoveryKitLauncher.launch("vaultx-recovery-kit.txt") },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Save Kit")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = onDismissRestoredRecoveryKey) { Text("Saved Safely") }
             },
         )
     }

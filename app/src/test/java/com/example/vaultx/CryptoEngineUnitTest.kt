@@ -110,4 +110,24 @@ class CryptoEngineUnitTest {
         val norm = RecoveryKitManager.normalizeRecoveryKey(rec.lowercase().replace("-", " "))
         assertEquals(32, norm.size)
     }
+
+    @Test
+    fun `url safe base64 matches rfc 4648 without padding and rejects malformed input`() {
+        val jvmEncoder = java.util.Base64.getUrlEncoder().withoutPadding()
+        for (len in 0..64) {
+            val data = ByteArray(len) { idx -> ((idx * 37 + len) and 0xFF).toByte() }
+            val expected = jvmEncoder.encodeToString(data)
+            val encoded = AesGcmCipher.encodeBase64(data)
+            assertEquals("Mismatch for length $len", expected, encoded)
+            assertArrayEquals("Decode mismatch for length $len", data, AesGcmCipher.decodeBase64(encoded))
+        }
+
+        var rejectedInvalid = false
+        try {
+            AesGcmCipher.decodeBase64("not*valid!base64")
+        } catch (_: IllegalArgumentException) {
+            rejectedInvalid = true
+        }
+        assertTrue(rejectedInvalid)
+    }
 }

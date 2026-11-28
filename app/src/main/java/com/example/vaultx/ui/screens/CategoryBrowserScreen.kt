@@ -1,7 +1,6 @@
 package com.example.vaultx.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
@@ -33,11 +34,13 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -48,9 +51,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.vaultx.domain.model.VaultCategoryItem
 import com.example.vaultx.domain.model.VaultFolder
 import com.example.vaultx.domain.model.VaultSortOrder
 import com.example.vaultx.ui.components.VaultEmptyState
@@ -71,189 +74,214 @@ fun CategoryBrowserScreen(
     onRenameFolder: (String, String) -> Unit,
     onDeleteFolder: (String) -> Unit,
     onCreateCustomCategory: (String) -> Unit,
+    onRenameCustomCategory: (String, String) -> Unit,
+    onDeleteCustomCategory: (String) -> Unit,
     onLockNow: () -> Unit,
 ) {
     val filter = uiState.filter
     val foldersMap = uiState.folders.associateBy { it.id }
     val categoriesMap = uiState.categories.associateBy { it.id }
+    val customCategories = remember(uiState.categories) { uiState.categories.filter { it.isCustom } }
 
     var showSortMenu by remember { mutableStateOf(false) }
     var showFolderManager by remember { mutableStateOf(false) }
-    var showNewCategoryDialog by remember { mutableStateOf(false) }
+    var showCustomCategoryManager by remember { mutableStateOf(false) }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        VaultTopBar(
-            title = "Vault Browser",
-            subtitle = "${uiState.filteredEntries.size} matching items",
-            onLockNow = onLockNow,
-            actions = {
-                IconButton(
-                    onClick = { showFolderManager = true },
-                    modifier = Modifier.testTag("manage_folders_button"),
-                ) {
-                    Icon(Icons.Rounded.CreateNewFolder, contentDescription = "Manage folders")
-                }
-                Box {
+    Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { onAddEntry(filter.categoryId) },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.testTag("browser_add_fab"),
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = "Add Vault Entry")
+            }
+        },
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+        ) {
+            VaultTopBar(
+                title = "Vault Browser",
+                subtitle = "${uiState.filteredEntries.size} matching items",
+                onLockNow = onLockNow,
+                actions = {
                     IconButton(
-                        onClick = { showSortMenu = true },
-                        modifier = Modifier.testTag("sort_entries_button"),
+                        onClick = { showFolderManager = true },
+                        modifier = Modifier.testTag("manage_folders_button"),
                     ) {
-                        Icon(Icons.Rounded.Sort, contentDescription = "Sort entries")
+                        Icon(Icons.Rounded.CreateNewFolder, contentDescription = "Manage folders")
                     }
-                    DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
-                        VaultSortOrder.entries.forEach { order ->
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = order.label,
-                                        color = if (filter.sortOrder == order) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else MaterialTheme.colorScheme.onSurface,
-                                    )
-                                },
-                                onClick = {
-                                    onUpdateFilter { it.copy(sortOrder = order) }
-                                    showSortMenu = false
-                                },
+                    Box {
+                        IconButton(
+                            onClick = { showSortMenu = true },
+                            modifier = Modifier.testTag("sort_entries_button"),
+                        ) {
+                            Icon(Icons.Rounded.Sort, contentDescription = "Sort entries")
+                        }
+                        DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
+                            VaultSortOrder.entries.forEach { order ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = order.label,
+                                            color = if (filter.sortOrder == order) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    },
+                                    onClick = {
+                                        onUpdateFilter { it.copy(sortOrder = order) }
+                                        showSortMenu = false
+                                    },
+                                )
+                            }
+                        }
+                    }
+                },
+            )
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+            ) {
+                OutlinedTextField(
+                    value = filter.query,
+                    onValueChange = { q -> onUpdateFilter { it.copy(query = q) } },
+                    placeholder = { Text("Search titles, usernames, URLs, tags...") },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = "Search") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .widthIn(max = 680.dp)
+                        .fillMaxWidth()
+                        .testTag("vault_search_input"),
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Category strip (all 12 built-in + custom + manage custom)
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item {
+                    FilterChip(
+                        selected = filter.categoryId == null && filter.categoryIds.isEmpty(),
+                        onClick = { onUpdateFilter { it.copy(categoryId = null, categoryIds = emptySet()) } },
+                        label = { Text("All (${uiState.entries.size})") },
+                    )
+                }
+                items(uiState.categories, key = { it.id }) { cat ->
+                    val isSelected = filter.categoryId == cat.id || cat.id in filter.categoryIds
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = {
+                            onUpdateFilter {
+                                it.copy(
+                                    categoryId = if (it.categoryId == cat.id && it.categoryIds.isEmpty()) null else cat.id,
+                                    categoryIds = emptySet(),
+                                )
+                            }
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = categoryIcon(cat.id),
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        },
+                        label = { Text("${cat.name} (${cat.entryCount})") },
+                    )
+                }
+                item {
+                    OutlinedButton(
+                        onClick = { showCustomCategoryManager = true },
+                        modifier = Modifier.testTag("new_custom_category_button"),
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(if (customCategories.isEmpty()) "Custom" else "Manage Custom")
+                    }
+                }
+            }
+
+            // Folder, Favorites & Tag quick filters
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+            ) {
+                FilterChip(
+                    selected = filter.favoritesOnly,
+                    onClick = { onUpdateFilter { it.copy(favoritesOnly = !it.favoritesOnly) } },
+                    leadingIcon = { Icon(Icons.Rounded.Star, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    label = { Text("Favorites") },
+                )
+                uiState.folders.forEach { folder ->
+                    FilterChip(
+                        selected = filter.folderId == folder.id,
+                        onClick = {
+                            onUpdateFilter {
+                                it.copy(folderId = if (it.folderId == folder.id) null else folder.id)
+                            }
+                        },
+                        leadingIcon = { Icon(Icons.Rounded.Folder, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text(folder.name) },
+                    )
+                }
+                uiState.allTags.forEach { tag ->
+                    FilterChip(
+                        selected = filter.tag == tag,
+                        onClick = {
+                            onUpdateFilter { it.copy(tag = if (it.tag == tag) null else tag) }
+                        },
+                        label = { Text("#$tag") },
+                    )
+                }
+            }
+
+            LazyColumn(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                if (uiState.filteredEntries.isEmpty()) {
+                    item {
+                        Box(modifier = Modifier.widthIn(max = 680.dp)) {
+                            VaultEmptyState(
+                                icon = Icons.Rounded.Search,
+                                title = "No Matching Items",
+                                description = "Adjust your search or category/folder filters, or add a new item.",
+                                actionLabel = "Add Entry",
+                                onAction = { onAddEntry(filter.categoryId) },
+                            )
+                        }
+                    }
+                } else {
+                    items(uiState.filteredEntries, key = { it.id }) { entry ->
+                        Box(modifier = Modifier.widthIn(max = 680.dp)) {
+                            VaultEntryCard(
+                                entry = entry,
+                                categoryLabel = categoriesMap[entry.categoryId]?.name ?: "Item",
+                                folderName = entry.folderId?.let { foldersMap[it]?.name },
+                                onClick = { onOpenEntry(entry.id) },
+                                onToggleFavorite = { onToggleFavorite(entry.id) },
                             )
                         }
                     }
                 }
-            },
-        )
-
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-        ) {
-            OutlinedTextField(
-                value = filter.query,
-                onValueChange = { q -> onUpdateFilter { it.copy(query = q) } },
-                placeholder = { Text("Search titles, usernames, URLs, tags...") },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = "Search") },
-                singleLine = true,
-                modifier = Modifier
-                    .widthIn(max = 680.dp)
-                    .fillMaxWidth()
-                    .testTag("vault_search_input"),
-            )
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // Category strip (all 12 built-in + custom + add custom)
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            item {
-                FilterChip(
-                    selected = filter.categoryId == null,
-                    onClick = { onUpdateFilter { it.copy(categoryId = null) } },
-                    label = { Text("All (${uiState.entries.size})") },
-                )
+                item { Spacer(modifier = Modifier.height(80.dp)) }
             }
-            items(uiState.categories, key = { it.id }) { cat ->
-                FilterChip(
-                    selected = filter.categoryId == cat.id,
-                    onClick = {
-                        onUpdateFilter {
-                            it.copy(categoryId = if (it.categoryId == cat.id) null else cat.id)
-                        }
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = categoryIcon(cat.id),
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    },
-                    label = { Text("${cat.name} (${cat.entryCount})") },
-                )
-            }
-            item {
-                OutlinedButton(
-                    onClick = { showNewCategoryDialog = true },
-                    modifier = Modifier.testTag("new_custom_category_button"),
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Custom")
-                }
-            }
-        }
-
-        // Folder, Favorites & Tag quick filters
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 6.dp),
-        ) {
-            FilterChip(
-                selected = filter.favoritesOnly,
-                onClick = { onUpdateFilter { it.copy(favoritesOnly = !it.favoritesOnly) } },
-                leadingIcon = { Icon(Icons.Rounded.Star, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                label = { Text("Favorites") },
-            )
-            uiState.folders.forEach { folder ->
-                FilterChip(
-                    selected = filter.folderId == folder.id,
-                    onClick = {
-                        onUpdateFilter {
-                            it.copy(folderId = if (it.folderId == folder.id) null else folder.id)
-                        }
-                    },
-                    leadingIcon = { Icon(Icons.Rounded.Folder, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                    label = { Text(folder.name) },
-                )
-            }
-            uiState.allTags.forEach { tag ->
-                FilterChip(
-                    selected = filter.tag == tag,
-                    onClick = {
-                        onUpdateFilter { it.copy(tag = if (it.tag == tag) null else tag) }
-                    },
-                    label = { Text("#$tag") },
-                )
-            }
-        }
-
-        LazyColumn(
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            if (uiState.filteredEntries.isEmpty()) {
-                item {
-                    Box(modifier = Modifier.widthIn(max = 680.dp)) {
-                        VaultEmptyState(
-                            icon = Icons.Rounded.Search,
-                            title = "No Matching Items",
-                            description = "Adjust your search or category/folder filters, or add a new item.",
-                            actionLabel = "Add Entry",
-                            onAction = { onAddEntry(filter.categoryId) },
-                        )
-                    }
-                }
-            } else {
-                items(uiState.filteredEntries, key = { it.id }) { entry ->
-                    Box(modifier = Modifier.widthIn(max = 680.dp)) {
-                        VaultEntryCard(
-                            entry = entry,
-                            categoryLabel = categoriesMap[entry.categoryId]?.name ?: "Item",
-                            folderName = entry.folderId?.let { foldersMap[it]?.name },
-                            onClick = { onOpenEntry(entry.id) },
-                            onToggleFavorite = { onToggleFavorite(entry.id) },
-                        )
-                    }
-                }
-            }
-            item { Spacer(modifier = Modifier.height(72.dp)) }
         }
     }
 
@@ -267,33 +295,141 @@ fun CategoryBrowserScreen(
         )
     }
 
-    if (showNewCategoryDialog) {
-        var catName by remember { mutableStateOf("") }
+    if (showCustomCategoryManager) {
+        CustomCategoryManagementDialog(
+            customCategories = customCategories,
+            onCreateCategory = onCreateCustomCategory,
+            onRenameCategory = onRenameCustomCategory,
+            onDeleteCategory = onDeleteCustomCategory,
+            onDismiss = { showCustomCategoryManager = false },
+        )
+    }
+}
+
+@Composable
+private fun CustomCategoryManagementDialog(
+    customCategories: List<VaultCategoryItem>,
+    onCreateCategory: (String) -> Unit,
+    onRenameCategory: (String, String) -> Unit,
+    onDeleteCategory: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var catName by remember { mutableStateOf("") }
+    var renamingCategory by remember { mutableStateOf<VaultCategoryItem?>(null) }
+    var renameText by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Custom Categories") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Deleting a custom category moves its items to Custom and never deletes entries.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = catName,
+                        onValueChange = { catName = it },
+                        label = { Text("New category name") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(
+                        enabled = catName.isNotBlank(),
+                        onClick = {
+                            onCreateCategory(catName)
+                            catName = ""
+                        },
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = "Create category")
+                    }
+                }
+                if (customCategories.isEmpty()) {
+                    Text(
+                        "No custom categories yet.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    customCategories.forEach { cat ->
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            ) {
+                                Icon(Icons.Rounded.Category, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    "${cat.name} (${cat.entryCount})",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                IconButton(
+                                    onClick = {
+                                        renamingCategory = cat
+                                        renameText = cat.name
+                                    },
+                                ) {
+                                    Icon(Icons.Rounded.Edit, contentDescription = "Rename category", modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(onClick = { onDeleteCategory(cat.id) }) {
+                                    Icon(Icons.Rounded.Delete, contentDescription = "Delete category", modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    if (catName.isNotBlank()) {
+                        onCreateCategory(catName)
+                    }
+                    onDismiss()
+                },
+            ) {
+                Text(if (catName.isNotBlank()) "Create & Done" else "Done")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        },
+    )
+
+    renamingCategory?.let { target ->
         AlertDialog(
-            onDismissRequest = { showNewCategoryDialog = false },
-            title = { Text("New Custom Category") },
+            onDismissRequest = { renamingCategory = null },
+            title = { Text("Rename Custom Category") },
             text = {
                 OutlinedTextField(
-                    value = catName,
-                    onValueChange = { catName = it },
-                    label = { Text("Category Name") },
+                    value = renameText,
+                    onValueChange = { renameText = it },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
             },
             confirmButton = {
                 TextButton(
-                    enabled = catName.isNotBlank(),
+                    enabled = renameText.isNotBlank(),
                     onClick = {
-                        onCreateCustomCategory(catName)
-                        showNewCategoryDialog = false
+                        onRenameCategory(target.id, renameText)
+                        renamingCategory = null
                     },
-                ) {
-                    Text("Create")
-                }
+                ) { Text("Save") }
             },
             dismissButton = {
-                TextButton(onClick = { showNewCategoryDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { renamingCategory = null }) { Text("Cancel") }
             },
         )
     }

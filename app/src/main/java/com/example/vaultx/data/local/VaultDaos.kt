@@ -51,6 +51,9 @@ interface VaultEntryDao {
     @Query("UPDATE vault_entries SET folderId = NULL WHERE folderId = :folderId")
     suspend fun detachEntriesFromFolder(folderId: String)
 
+    @Query("UPDATE vault_entries SET categoryId = :fallbackCategoryId WHERE categoryId = :deletedCategoryId")
+    suspend fun reassignEntriesCategory(deletedCategoryId: String, fallbackCategoryId: String)
+
     @Query("UPDATE vault_entries SET lastAccessedAt = :timestamp WHERE id = :id")
     suspend fun touchLastAccessed(id: String, timestamp: Long)
 }
@@ -97,17 +100,6 @@ interface CustomCategoryDao {
     suspend fun deleteAllCategories()
 }
 
-@Dao
-interface SyncMetadataDao {
-    @Query("SELECT * FROM sync_metadata WHERE id = 1")
-    fun observeSyncMetadata(): Flow<SyncMetadataEntity?>
-
-    @Query("SELECT * FROM sync_metadata WHERE id = 1")
-    suspend fun getSyncMetadata(): SyncMetadataEntity?
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertSyncMetadata(metadata: SyncMetadataEntity)
-}
 
 interface VaultTransactionRunner {
     @Transaction

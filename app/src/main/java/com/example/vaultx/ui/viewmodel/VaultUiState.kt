@@ -10,7 +10,6 @@ import com.example.vaultx.data.backup.VaultSnapshotPayload
 import com.example.vaultx.data.local.VaultSettings
 import com.example.vaultx.domain.model.RestoreSummary
 import com.example.vaultx.domain.model.SecurityAuditReport
-import com.example.vaultx.domain.model.SyncStatusInfo
 import com.example.vaultx.domain.model.VaultCategoryItem
 import com.example.vaultx.domain.model.VaultEntry
 import com.example.vaultx.domain.model.VaultFolder
@@ -42,6 +41,7 @@ data class AuthUiState(
 data class VaultSearchFilter(
     val query: String = "",
     val categoryId: String? = null,
+    val categoryIds: Set<String> = emptySet(),
     val folderId: String? = null,
     val tag: String? = null,
     val favoritesOnly: Boolean = false,
@@ -81,8 +81,8 @@ data class VaultUiState(
     val generatedStrength: PasswordStrengthResult = PasswordGenerator.analyzeStrength(""),
     val pendingBackupPreview: PendingBackupPreview? = null,
     val restoreSummary: RestoreSummary? = null,
+    val newlyRestoredRecoveryKey: String? = null,
     val csvImportPreview: CsvImportPreview? = null,
-    val syncStatus: SyncStatusInfo = SyncStatusInfo(),
     val isBusy: Boolean = false,
     val userMessage: String? = null,
     val errorMessage: String? = null,

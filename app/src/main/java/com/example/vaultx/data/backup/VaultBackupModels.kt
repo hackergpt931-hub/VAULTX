@@ -61,17 +61,6 @@ data class VaultBackupEnvelope(
     }
 }
 
-@JsonClass(generateAdapter = true)
-data class SyncEnvelope(
-    val envelopeVersion: Int = 1,
-    val vaultId: String,
-    val deviceId: String,
-    val syncVersion: Long,
-    val updatedAt: Long,
-    val encryptedSnapshot: String,
-    val payloadSha256Hex: String,
-)
-
 enum class RestoreMode {
     MERGE,
     REPLACE,

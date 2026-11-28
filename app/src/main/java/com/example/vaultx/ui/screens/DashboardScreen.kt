@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,10 +35,12 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -63,7 +66,7 @@ fun DashboardScreen(
     onAddEntry: (String?) -> Unit,
     onOpenEntry: (String) -> Unit,
     onToggleFavorite: (String) -> Unit,
-    onOpenCategory: (String) -> Unit,
+    onOpenCategories: (Set<String>) -> Unit,
     onOpenGenerator: () -> Unit,
     onOpenSecurityCenter: () -> Unit,
     onOpenBackupRestore: () -> Unit,
@@ -75,8 +78,25 @@ fun DashboardScreen(
     val foldersMap = uiState.folders.associateBy { it.id }
     val categoriesMap = uiState.categories.associateBy { it.id }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        VaultTopBar(
+    Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { onAddEntry(null) },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.testTag("dashboard_add_fab"),
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = "Add Vault Entry")
+            }
+        },
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+        ) {
+            VaultTopBar(
             title = "VAULTX",
             subtitle = "${summary.totalItems} encrypted items",
             onLockNow = onLockNow,
@@ -192,14 +212,22 @@ fun DashboardScreen(
                             title = "Total Saved",
                             count = summary.totalItems,
                             icon = Icons.Rounded.Shield,
-                            onClick = { onOpenCategory("") },
+                            onClick = { onOpenCategories(emptySet()) },
                             modifier = Modifier.weight(1.2f),
                         )
                         DashboardMetricTile(
                             title = "Passwords",
                             count = summary.passwordCount,
                             icon = Icons.Rounded.Password,
-                            onClick = { onOpenCategory(BuiltInCategory.LOGINS.id) },
+                            onClick = {
+                                onOpenCategories(
+                                    setOf(
+                                        BuiltInCategory.LOGINS.id,
+                                        BuiltInCategory.EMAIL_ACCOUNTS.id,
+                                        BuiltInCategory.WIFI_CREDENTIALS.id,
+                                    ),
+                                )
+                            },
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -212,21 +240,28 @@ fun DashboardScreen(
                             title = "Notes",
                             count = summary.secureNoteCount,
                             icon = Icons.Rounded.Description,
-                            onClick = { onOpenCategory(BuiltInCategory.SECURE_NOTES.id) },
+                            onClick = { onOpenCategories(setOf(BuiltInCategory.SECURE_NOTES.id)) },
                             modifier = Modifier.weight(1f),
                         )
                         DashboardMetricTile(
                             title = "API Keys",
                             count = summary.apiKeyCount,
                             icon = Icons.Rounded.Key,
-                            onClick = { onOpenCategory(BuiltInCategory.API_KEYS.id) },
+                            onClick = { onOpenCategories(setOf(BuiltInCategory.API_KEYS.id)) },
                             modifier = Modifier.weight(1f),
                         )
                         DashboardMetricTile(
                             title = "2FA / Codes",
                             count = summary.recoveryCodeCount,
                             icon = Icons.Rounded.VerifiedUser,
-                            onClick = { onOpenCategory(BuiltInCategory.BACKUP_CODES.id) },
+                            onClick = {
+                                onOpenCategories(
+                                    setOf(
+                                        BuiltInCategory.BACKUP_CODES.id,
+                                        BuiltInCategory.TWO_FACTOR_SECRETS.id,
+                                    ),
+                                )
+                            },
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -342,7 +377,8 @@ fun DashboardScreen(
                 }
             }
 
-            item { Spacer(modifier = Modifier.height(72.dp)) }
+            item { Spacer(modifier = Modifier.height(80.dp)) }
+        }
         }
     }
 }

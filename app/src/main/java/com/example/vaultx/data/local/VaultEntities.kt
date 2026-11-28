@@ -53,12 +53,3 @@ data class CustomCategoryEntity(
     val createdAt: Long,
 )
 
-@Entity(tableName = "sync_metadata")
-data class SyncMetadataEntity(
-    @PrimaryKey val id: Int = 1,
-    val deviceId: String,
-    val lastSyncAt: Long? = null,
-    val lastServerVersion: Long = 0L,
-    val lastError: String? = null,
-    val lastResultMessage: String? = null,
-)

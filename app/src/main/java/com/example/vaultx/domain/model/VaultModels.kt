@@ -191,13 +191,3 @@ data class RestoreSummary(
     val modeName: String,
 )
 
-data class SyncStatusInfo(
-    val isSyncing: Boolean = false,
-    val syncEnabled: Boolean = false,
-    val endpointUrl: String = "",
-    val deviceId: String = "",
-    val lastSyncTimestamp: Long? = null,
-    val lastServerVersion: Long = 0L,
-    val lastError: String? = null,
-    val lastResultMessage: String? = null,
-)

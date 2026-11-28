@@ -37,6 +37,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.vaultx.domain.model.BuiltInCategory
 import com.example.vaultx.security.VaultLockState
 import com.example.vaultx.ui.components.ClipboardBanner
 import com.example.vaultx.ui.components.MessageBanner
@@ -45,7 +46,6 @@ import com.example.vaultx.ui.screens.AuthScreen
 import com.example.vaultx.ui.screens.BackupRestoreScreen
 import com.example.vaultx.ui.screens.BiometricSetupScreen
 import com.example.vaultx.ui.screens.CategoryBrowserScreen
-import com.example.vaultx.ui.screens.CloudSyncScreen
 import com.example.vaultx.ui.screens.DashboardScreen
 import com.example.vaultx.ui.screens.EntryDetailsScreen
 import com.example.vaultx.ui.screens.MasterPasswordCreateScreen
@@ -76,7 +76,6 @@ object VaultRoutes {
     const val SECURE_NOTES = "secure_notes"
     const val SECURITY_CENTER = "security_center"
     const val BACKUP_RESTORE = "backup_restore"
-    const val CLOUD_SYNC = "cloud_sync"
     const val SETTINGS = "settings"
 
     fun entryDetails(entryId: String) = "entry_details/$entryId"
@@ -113,6 +112,29 @@ fun VaultXNavHost(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
 
+    fun navigateTopLevelTab(route: String) {
+        viewModel.recordActivity()
+        if (route == VaultRoutes.DASHBOARD) {
+            navController.navigate(VaultRoutes.DASHBOARD) {
+                popUpTo(VaultRoutes.DASHBOARD) {
+                    inclusive = false
+                    saveState = false
+                }
+                launchSingleTop = true
+                restoreState = false
+            }
+        } else {
+            navController.navigate(route) {
+                popUpTo(VaultRoutes.DASHBOARD) {
+                    inclusive = false
+                    saveState = true
+                }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+    }
+
     // Enforce lock-state routing transitions
     LaunchedEffect(uiState.isCheckingInitialVault, uiState.lockState, uiState.hasVault, currentRoute) {
         if (uiState.isCheckingInitialVault || currentRoute == null) return@LaunchedEffect
@@ -125,7 +147,7 @@ fun VaultXNavHost(
                 }
             }
             VaultLockState.LOCKED -> {
-                val allowedWhileLocked = currentRoute == VaultRoutes.AUTH || currentRoute == VaultRoutes.BACKUP_RESTORE
+                val allowedWhileLocked = currentRoute == VaultRoutes.AUTH
                 if (!allowedWhileLocked) {
                     navController.navigate(VaultRoutes.AUTH) {
                         popUpTo(0) { inclusive = true }
@@ -163,14 +185,7 @@ fun VaultXNavHost(
                         topLevelTabs.forEach { tab ->
                             NavigationBarItem(
                                 selected = currentRoute == tab.route,
-                                onClick = {
-                                    viewModel.recordActivity()
-                                    navController.navigate(tab.route) {
-                                        popUpTo(VaultRoutes.DASHBOARD) { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                },
+                                onClick = { navigateTopLevelTab(tab.route) },
                                 icon = { Icon(tab.icon, contentDescription = tab.label) },
                                 label = { Text(tab.label) },
                                 modifier = Modifier.testTag(tab.testTag),
@@ -190,14 +205,7 @@ fun VaultXNavHost(
                         topLevelTabs.forEach { tab ->
                             NavigationRailItem(
                                 selected = currentRoute == tab.route,
-                                onClick = {
-                                    viewModel.recordActivity()
-                                    navController.navigate(tab.route) {
-                                        popUpTo(VaultRoutes.DASHBOARD) { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                },
+                                onClick = { navigateTopLevelTab(tab.route) },
                                 icon = { Icon(tab.icon, contentDescription = tab.label) },
                                 label = { Text(tab.label) },
                                 modifier = Modifier.testTag(tab.testTag),
@@ -287,6 +295,7 @@ fun VaultXNavHost(
                                     onUnlockPassword = { chars -> viewModel.unlockWithMasterPassword(chars) },
                                     onUnlockRecoveryKey = { key -> viewModel.unlockWithRecoveryKey(key) },
                                     onUnlockBiometric = { activity -> viewModel.unlockWithBiometrics(activity) },
+                                    onClearError = { viewModel.clearAuthError() },
                                 )
                             }
 
@@ -296,17 +305,18 @@ fun VaultXNavHost(
                                     onAddEntry = { catId -> navController.navigate(VaultRoutes.addEdit(categoryId = catId)) },
                                     onOpenEntry = { id -> navController.navigate(VaultRoutes.entryDetails(id)) },
                                     onToggleFavorite = { id -> viewModel.toggleFavorite(id) },
-                                    onOpenCategory = { catId ->
+                                    onOpenCategories = { catIds ->
                                         viewModel.updateSearchFilter {
-                                            it.copy(categoryId = catId.ifBlank { null })
+                                            when {
+                                                catIds.isEmpty() -> it.copy(categoryId = null, categoryIds = emptySet())
+                                                catIds.size == 1 -> it.copy(categoryId = catIds.first(), categoryIds = emptySet())
+                                                else -> it.copy(categoryId = null, categoryIds = catIds)
+                                            }
                                         }
-                                        navController.navigate(VaultRoutes.BROWSER) {
-                                            popUpTo(VaultRoutes.DASHBOARD) { saveState = true }
-                                            launchSingleTop = true
-                                        }
+                                        navigateTopLevelTab(VaultRoutes.BROWSER)
                                     },
-                                    onOpenGenerator = { navController.navigate(VaultRoutes.GENERATOR) },
-                                    onOpenSecurityCenter = { navController.navigate(VaultRoutes.SECURITY_CENTER) },
+                                    onOpenGenerator = { navigateTopLevelTab(VaultRoutes.GENERATOR) },
+                                    onOpenSecurityCenter = { navigateTopLevelTab(VaultRoutes.SECURITY_CENTER) },
                                     onOpenBackupRestore = { navController.navigate(VaultRoutes.BACKUP_RESTORE) },
                                     onOpenSettings = { navController.navigate(VaultRoutes.SETTINGS) },
                                     onLockNow = { viewModel.lockNow() },
@@ -324,6 +334,8 @@ fun VaultXNavHost(
                                     onRenameFolder = { id, name -> viewModel.renameFolder(id, name) },
                                     onDeleteFolder = { id -> viewModel.deleteFolderSafely(id) },
                                     onCreateCustomCategory = { name -> viewModel.createCustomCategory(name) },
+                                    onRenameCustomCategory = { id, name -> viewModel.renameCustomCategory(id, name) },
+                                    onDeleteCustomCategory = { id -> viewModel.deleteCustomCategorySafely(id) },
                                     onLockNow = { viewModel.lockNow() },
                                 )
                             }
@@ -404,7 +416,7 @@ fun VaultXNavHost(
                                     onOpenNote = { id -> navController.navigate(VaultRoutes.entryDetails(id)) },
                                     onCreateNote = {
                                         navController.navigate(
-                                            VaultRoutes.addEdit(categoryId = com.example.vaultx.domain.model.BuiltInCategory.SECURE_NOTES.id),
+                                            VaultRoutes.addEdit(categoryId = BuiltInCategory.SECURE_NOTES.id),
                                         )
                                     },
                                     onToggleFavorite = { id -> viewModel.toggleFavorite(id) },
@@ -428,28 +440,20 @@ fun VaultXNavHost(
                                     uiState = uiState,
                                     isVaultUnlocked = uiState.lockState == VaultLockState.UNLOCKED,
                                     onBuildEncryptedBackup = { pw -> viewModel.buildEncryptedBackupJson(pw) },
+                                    onMarkBackupCompleted = { viewModel.markEncryptedBackupSaved() },
+                                    onReportError = { msg -> viewModel.reportUiError(msg) },
                                     onCreateShareIntent = { json -> viewModel.createShareBackupIntent(json) },
                                     onInspectBackupUri = { uri -> viewModel.inspectSelectedBackupFile(uri) },
                                     onDecryptBackup = { pw -> viewModel.decryptPendingBackup(pw) },
                                     onApplyRestore = { mode, masterPw -> viewModel.applyPendingRestore(mode, masterPw) },
                                     onClearPendingBackup = { viewModel.clearPendingBackup() },
+                                    onDismissRestoredRecoveryKey = { viewModel.dismissRestoredRecoveryKey() },
+                                    onCopyRecoveryKey = { key -> viewModel.copyToClipboard("Recovery Key", key, isSecret = true) },
+                                    onBuildRecoveryKitText = { key -> viewModel.buildRecoveryKitExportText(key) },
                                     onPreviewCsvImport = { uri -> viewModel.previewCsvImport(uri) },
                                     onConfirmCsvImport = { skipDups -> viewModel.confirmCsvImport(skipDups) },
                                     onDismissCsvPreview = { viewModel.dismissCsvPreview() },
                                     onVerifyPasswordAndBuildCsv = { pw -> viewModel.verifyPasswordAndBuildPlaintextCsv(pw) },
-                                    onBack = { navController.popBackStack() },
-                                    onLockNow = { viewModel.lockNow() },
-                                )
-                            }
-
-                            composable(VaultRoutes.CLOUD_SYNC) {
-                                CloudSyncScreen(
-                                    settings = uiState.settings,
-                                    syncStatus = uiState.syncStatus,
-                                    onSaveConfig = { enabled, url, auth, interval ->
-                                        viewModel.saveSyncConfiguration(enabled, url, auth, interval)
-                                    },
-                                    onManualSync = { viewModel.triggerManualSync() },
                                     onBack = { navController.popBackStack() },
                                     onLockNow = { viewModel.lockNow() },
                                 )
@@ -470,7 +474,6 @@ fun VaultXNavHost(
                                         viewModel.rotateMasterPassword(curr, next, params, cb)
                                     },
                                     onOpenBackupRestore = { navController.navigate(VaultRoutes.BACKUP_RESTORE) },
-                                    onOpenCloudSync = { navController.navigate(VaultRoutes.CLOUD_SYNC) },
                                     onBack = { navController.popBackStack() },
                                     onLockNow = { viewModel.lockNow() },
                                 )

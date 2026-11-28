@@ -212,6 +212,34 @@ class VaultRepositoryIntegrationTest {
         assertEquals(10, repository.entries.value.size)
     }
 
+    @Test
+    fun `renaming and deleting custom category preserves entries by moving them to Custom`() = runBlocking {
+        repository.createNewVault("CategoryVault#2026".toCharArray(), KdfParams.STANDARD, "VX-2345-6789-ABCD-EFGH-JKLM-NPQR-STUV-WXYZ")
+        val cat = repository.createCustomCategory("Cloud Infra")
+        repository.saveEntry(
+            VaultEntry(
+                id = "cat-entry-1",
+                categoryId = cat.id,
+                folderId = null,
+                isFavorite = false,
+                createdAt = 1L,
+                updatedAt = 1L,
+                lastAccessedAt = 1L,
+                keyVersion = 1,
+                syncVersion = 1L,
+                payload = DecryptedEntryPayload(title = "Hetzner Root"),
+            ),
+        )
+
+        repository.renameCustomCategory(cat.id, "Bare Metal")
+        assertEquals("Bare Metal", repository.customCategories.value.first().name)
+
+        repository.deleteCustomCategoryPreservingEntries(cat.id)
+        assertTrue(repository.customCategories.value.isEmpty())
+        assertEquals(1, repository.entries.value.size)
+        assertEquals(BuiltInCategory.CUSTOM.id, repository.entries.value.first().categoryId)
+    }
+
     private class FakeDeviceKeyProtector : DeviceKeyProtector {
         private val key: SecretKey = KeyGenerator.getInstance("AES").apply { init(256, SecureRandom()) }.generateKey()
 

@@ -25,10 +25,6 @@ data class VaultSettings(
     val biometricEnabled: Boolean = false,
     val lastBackupTimestamp: Long? = null,
     val onboardingCompleted: Boolean = false,
-    val syncEnabled: Boolean = false,
-    val syncEndpointUrl: String = "",
-    val syncAuthHeader: String = "",
-    val syncIntervalHours: Int = 6,
 )
 
 class VaultPreferencesDataStore(context: Context) {
@@ -45,10 +41,6 @@ class VaultPreferencesDataStore(context: Context) {
         val BIOMETRIC_ENABLED = booleanPreferencesKey("biometric_enabled")
         val LAST_BACKUP_TIMESTAMP = longPreferencesKey("last_backup_timestamp")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
-        val SYNC_ENABLED = booleanPreferencesKey("sync_enabled")
-        val SYNC_ENDPOINT_URL = stringPreferencesKey("sync_endpoint_url")
-        val SYNC_AUTH_HEADER = stringPreferencesKey("sync_auth_header")
-        val SYNC_INTERVAL_HOURS = intPreferencesKey("sync_interval_hours")
     }
 
     val settingsFlow: Flow<VaultSettings> = dataStore.data.map { prefs ->
@@ -64,10 +56,6 @@ class VaultPreferencesDataStore(context: Context) {
             biometricEnabled = prefs[Keys.BIOMETRIC_ENABLED] ?: false,
             lastBackupTimestamp = prefs[Keys.LAST_BACKUP_TIMESTAMP],
             onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
-            syncEnabled = prefs[Keys.SYNC_ENABLED] ?: false,
-            syncEndpointUrl = prefs[Keys.SYNC_ENDPOINT_URL] ?: "",
-            syncAuthHeader = prefs[Keys.SYNC_AUTH_HEADER] ?: "",
-            syncIntervalHours = prefs[Keys.SYNC_INTERVAL_HOURS] ?: 6,
         )
     }
 
@@ -105,19 +93,5 @@ class VaultPreferencesDataStore(context: Context) {
 
     suspend fun setOnboardingCompleted(completed: Boolean) {
         dataStore.edit { it[Keys.ONBOARDING_COMPLETED] = completed }
-    }
-
-    suspend fun updateSyncConfig(
-        enabled: Boolean,
-        endpointUrl: String,
-        authHeader: String,
-        intervalHours: Int,
-    ) {
-        dataStore.edit {
-            it[Keys.SYNC_ENABLED] = enabled
-            it[Keys.SYNC_ENDPOINT_URL] = endpointUrl.trim()
-            it[Keys.SYNC_AUTH_HEADER] = authHeader.trim()
-            it[Keys.SYNC_INTERVAL_HOURS] = intervalHours.coerceIn(1, 24)
-        }
     }
 }

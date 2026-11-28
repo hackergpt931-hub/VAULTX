@@ -16,13 +16,13 @@ import com.example.vaultx.crypto.PasswordGenerator
 import com.example.vaultx.crypto.RecoveryKitManager
 import com.example.vaultx.data.backup.CsvImportExportManager
 import com.example.vaultx.data.backup.RestoreMode
-import com.example.vaultx.data.sync.SyncWorker
 import com.example.vaultx.domain.model.BuiltInCategory
 import com.example.vaultx.domain.model.VaultCategoryItem
 import com.example.vaultx.domain.model.VaultEntry
 import com.example.vaultx.domain.model.VaultSortOrder
 import com.example.vaultx.security.BiometricPromptHelper
 import com.example.vaultx.security.VaultLockState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -44,7 +45,6 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     private val clipboard = container.clipboardManager
     private val session = container.sessionManager
     private val backupManager = container.backupManager
-    private val syncManager = container.syncManager
 
     private val _uiState = MutableStateFlow(
         VaultUiState(
@@ -68,7 +68,6 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             val exists = repository.hasVault()
             val header = repository.getVaultHeader()
             session.setInitialized(exists)
-            syncManager.refreshStatus()
             val bioHardware = BiometricPromptHelper.canAuthenticate(getApplication())
             _uiState.update {
                 it.copy(
@@ -89,10 +88,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 session.lockState,
                 preferences.settingsFlow,
                 clipboard.status,
-                syncManager.syncStatus,
-            ) { lockState, settings, clipStatus, syncInfo ->
-                Tuple4(lockState, settings, clipStatus, syncInfo)
-            }.collect { (lockState, settings, clipStatus, syncInfo) ->
+            ) { lockState, settings, clipStatus ->
+                Triple(lockState, settings, clipStatus)
+            }.collect { (lockState, settings, clipStatus) ->
                 session.updatePolicy(settings.autoLockTimeoutSeconds, settings.lockOnScreenOff)
                 _uiState.update { current ->
                     val lockLabel = when (lockState) {
@@ -112,7 +110,6 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                         lockState = lockState,
                         settings = settings,
                         clipboardStatus = clipStatus,
-                        syncStatus = syncInfo,
                         securityReport = audit,
                     )
                 }
@@ -210,7 +207,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     private fun applyFilterAndSort(entries: List<VaultEntry>, filter: VaultSearchFilter): List<VaultEntry> {
         val q = filter.query.trim().lowercase()
         val matched = entries.filter { entry ->
-            val catMatch = filter.categoryId == null || entry.categoryId == filter.categoryId
+            val catMatch = when {
+                filter.categoryIds.isNotEmpty() -> entry.categoryId in filter.categoryIds
+                filter.categoryId != null -> entry.categoryId == filter.categoryId
+                else -> true
+            }
             val folderMatch = filter.folderId == null || entry.folderId == filter.folderId
             val favMatch = !filter.favoritesOnly || entry.isFavorite
             val tagMatch = filter.tag == null || entry.payload.tags.any { it.equals(filter.tag, ignoreCase = true) }
@@ -335,31 +336,49 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun clearAuthError() {
+        _uiState.update { it.copy(auth = it.auth.copy(errorMessage = null)) }
+    }
+
     fun unlockWithRecoveryKey(recoveryKeyInput: String) {
+        if (_uiState.value.auth.lockoutRemainingSeconds > 0) return
         viewModelScope.launch {
             _uiState.update { it.copy(auth = it.auth.copy(isUnlocking = true, errorMessage = null)) }
             try {
                 repository.unlockWithRecoveryKey(recoveryKeyInput)
                 session.markUnlocked()
+                lockoutJob?.cancel()
+                val header = repository.getVaultHeader()
                 _uiState.update {
                     it.copy(
                         auth = it.auth.copy(
                             isUnlocking = false,
                             errorMessage = null,
                             failedAttempts = 0,
+                            lockoutRemainingSeconds = 0,
+                            biometricConfigured = header?.encryptedDekByBiometric != null,
                         ),
                         userMessage = "Unlocked with Recovery Key. Consider rotating your Master Password in Settings.",
                     )
                 }
             } catch (e: Exception) {
+                val attempts = _uiState.value.auth.failedAttempts + 1
+                val cooldown = when {
+                    attempts >= 5 -> 30
+                    attempts >= 3 -> 10
+                    else -> 0
+                }
                 _uiState.update {
                     it.copy(
                         auth = it.auth.copy(
                             isUnlocking = false,
+                            failedAttempts = attempts,
                             errorMessage = e.message ?: "Invalid Recovery Key.",
+                            lockoutRemainingSeconds = cooldown,
                         ),
                     )
                 }
+                if (cooldown > 0) startAuthCooldown(cooldown)
             }
         }
     }
@@ -490,7 +509,6 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             session.recordUserActivity()
             try {
                 val saved = repository.saveEntry(entry)
-                syncManager.stageEncryptedOutboxEnvelope()
                 _uiState.update { it.copy(userMessage = "Entry encrypted and saved.") }
                 onSaved(saved)
             } catch (e: Exception) {
@@ -503,7 +521,6 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             session.recordUserActivity()
             val copy = repository.duplicateEntry(entry)
-            syncManager.stageEncryptedOutboxEnvelope()
             _uiState.update { it.copy(userMessage = "Entry duplicated.") }
             onDuplicated(copy)
         }
@@ -513,7 +530,6 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             session.recordUserActivity()
             repository.toggleFavorite(entryId)
-            syncManager.stageEncryptedOutboxEnvelope()
         }
     }
 
@@ -521,7 +537,6 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             session.recordUserActivity()
             repository.moveEntryToFolder(entryId, folderId)
-            syncManager.stageEncryptedOutboxEnvelope()
             _uiState.update { it.copy(userMessage = "Entry folder updated.") }
         }
     }
@@ -530,7 +545,6 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             session.recordUserActivity()
             repository.deleteEntry(entryId)
-            syncManager.stageEncryptedOutboxEnvelope()
             _uiState.update { it.copy(userMessage = "Entry permanently deleted.") }
             onDeleted()
         }
@@ -548,7 +562,6 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             session.recordUserActivity()
             runCatching { repository.createFolder(name) }
                 .onSuccess { folder ->
-                    syncManager.stageEncryptedOutboxEnvelope()
                     _uiState.update { state -> state.copy(userMessage = "Folder '${folder.name}' created.") }
                 }
                 .onFailure { err -> _uiState.update { it.copy(errorMessage = err.message) } }
@@ -560,7 +573,6 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             session.recordUserActivity()
             runCatching { repository.renameFolder(folderId, newName) }
                 .onSuccess {
-                    syncManager.stageEncryptedOutboxEnvelope()
                     _uiState.update { it.copy(userMessage = "Folder renamed.") }
                 }
                 .onFailure { err -> _uiState.update { it.copy(errorMessage = err.message) } }
@@ -571,7 +583,6 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             session.recordUserActivity()
             repository.deleteFolderPreservingEntries(folderId)
-            syncManager.stageEncryptedOutboxEnvelope()
             _uiState.update { state ->
                 val clearedFilter = if (state.filter.folderId == folderId) {
                     state.filter.copy(folderId = null)
@@ -589,10 +600,37 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             session.recordUserActivity()
             runCatching { repository.createCustomCategory(name) }
                 .onSuccess {
-                    syncManager.stageEncryptedOutboxEnvelope()
                     _uiState.update { it.copy(userMessage = "Category created.") }
                 }
                 .onFailure { err -> _uiState.update { it.copy(errorMessage = err.message) } }
+        }
+    }
+
+    fun renameCustomCategory(categoryId: String, newName: String) {
+        viewModelScope.launch {
+            session.recordUserActivity()
+            runCatching { repository.renameCustomCategory(categoryId, newName) }
+                .onSuccess {
+                    _uiState.update { it.copy(userMessage = "Category renamed.") }
+                }
+                .onFailure { err -> _uiState.update { it.copy(errorMessage = err.message) } }
+        }
+    }
+
+    fun deleteCustomCategorySafely(categoryId: String) {
+        viewModelScope.launch {
+            session.recordUserActivity()
+            repository.deleteCustomCategoryPreservingEntries(categoryId)
+            _uiState.update { state ->
+                val clearedFilter = state.filter.copy(
+                    categoryId = if (state.filter.categoryId == categoryId) null else state.filter.categoryId,
+                    categoryIds = state.filter.categoryIds - categoryId,
+                )
+                state.copy(
+                    filter = clearedFilter,
+                    userMessage = "Custom category deleted. Existing items moved to Custom.",
+                )
+            }
         }
     }
 
@@ -630,36 +668,46 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun buildEncryptedBackupJson(backupPassword: CharArray): Result<String> {
-        return try {
-            val state = _uiState.value
-            val json = backupManager.exportEncryptedBackup(
-                backupPassword = backupPassword,
-                vaultId = state.activeVaultId.ifBlank { "vaultx" },
-                entries = state.entries,
-                folders = state.folders,
-                customCategories = state.categories,
-                kdfParams = KdfParams.STANDARD,
-            )
-            viewModelScope.launch {
-                preferences.setLastBackupTimestamp(System.currentTimeMillis())
+    suspend fun buildEncryptedBackupJson(backupPassword: CharArray): Result<String> {
+        return withContext(Dispatchers.Default) {
+            try {
+                val state = _uiState.value
+                val json = backupManager.exportEncryptedBackup(
+                    backupPassword = backupPassword,
+                    vaultId = state.activeVaultId.ifBlank { "vaultx" },
+                    entries = state.entries,
+                    folders = state.folders,
+                    customCategories = state.categories,
+                    kdfParams = KdfParams.STANDARD,
+                )
+                Result.success(json)
+            } catch (e: Exception) {
+                Result.failure(e)
+            } finally {
+                backupPassword.fill('\u0000')
             }
-            Result.success(json)
-        } catch (e: Exception) {
-            Result.failure(e)
-        } finally {
-            backupPassword.fill('\u0000')
         }
     }
 
-    fun createShareBackupIntent(encryptedJson: String): Intent {
+    fun markEncryptedBackupSaved() {
+        viewModelScope.launch {
+            preferences.setLastBackupTimestamp(System.currentTimeMillis())
+            _uiState.update { it.copy(userMessage = "Encrypted backup exported successfully.") }
+        }
+    }
+
+    fun reportUiError(message: String) {
+        _uiState.update { it.copy(errorMessage = message) }
+    }
+
+    suspend fun createShareBackupIntent(encryptedJson: String): Intent = withContext(Dispatchers.IO) {
         val ctx = getApplication<Application>()
         val backupDir = File(ctx.cacheDir, "backups").apply { mkdirs() }
         val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
         val outFile = File(backupDir, "vaultx_backup_$stamp.vaultx")
         outFile.writeText(encryptedJson)
         val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", outFile)
-        return Intent(Intent.ACTION_SEND).apply {
+        Intent(Intent.ACTION_SEND).apply {
             type = "application/octet-stream"
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_SUBJECT, "VAULTX Encrypted Backup ($stamp)")
@@ -669,13 +717,18 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     fun inspectSelectedBackupFile(uri: Uri) {
         viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, errorMessage = null) }
             try {
-                val raw = getApplication<Application>().contentResolver.openInputStream(uri)
-                    ?.bufferedReader()?.use { it.readText() }
-                    ?: error("Unable to read selected backup file.")
-                val envelope = backupManager.inspectEnvelope(raw)
+                val (raw, envelope) = withContext(Dispatchers.IO) {
+                    val text = getApplication<Application>().contentResolver.openInputStream(uri)
+                        ?.bufferedReader()?.use { it.readText() }
+                        ?: error("Unable to read selected backup file.")
+                    val env = backupManager.inspectEnvelope(text)
+                    text to env
+                }
                 _uiState.update {
                     it.copy(
+                        isBusy = false,
                         pendingBackupPreview = PendingBackupPreview(envelope, raw),
                         restoreSummary = null,
                         errorMessage = null,
@@ -684,6 +737,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(
+                        isBusy = false,
                         pendingBackupPreview = null,
                         errorMessage = e.message ?: "Invalid VAULTX backup file.",
                     )
@@ -700,7 +754,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, errorMessage = null) }
             try {
-                val snapshot = backupManager.decryptBackup(pending.rawJson, backupPassword)
+                val snapshot = withContext(Dispatchers.Default) {
+                    backupManager.decryptBackup(pending.rawJson, backupPassword)
+                }
                 _uiState.update {
                     it.copy(
                         isBusy = false,
@@ -729,7 +785,12 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, errorMessage = null) }
             try {
-                if (!repository.hasVault() || !repository.isUnlocked()) {
+                val vaultExists = repository.hasVault()
+                if (vaultExists && !repository.isUnlocked()) {
+                    error("A vault already exists on this device. Unlock it first before restoring.")
+                }
+                var createdRecoveryKey: String? = null
+                if (!vaultExists) {
                     val masterPw = freshMasterPasswordIfUninitialized
                         ?: error("Enter a Master Password to initialize this device's vault before restoring.")
                     val recKey = RecoveryKitManager.generateRecoveryKey()
@@ -737,15 +798,16 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                     session.setInitialized(true)
                     session.markUnlocked()
                     preferences.setOnboardingCompleted(true)
+                    createdRecoveryKey = recKey
                 }
                 val summary = repository.applyRestoredSnapshot(snapshot, mode)
-                syncManager.stageEncryptedOutboxEnvelope()
                 _uiState.update {
                     it.copy(
                         isBusy = false,
                         hasVault = true,
                         pendingBackupPreview = null,
                         restoreSummary = summary,
+                        newlyRestoredRecoveryKey = createdRecoveryKey,
                         userMessage = "Restore complete: ${summary.addedCount} added, ${summary.updatedCount} updated.",
                     )
                 }
@@ -759,6 +821,10 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun dismissRestoredRecoveryKey() {
+        _uiState.update { it.copy(newlyRestoredRecoveryKey = null) }
+    }
+
     fun clearPendingBackup() {
         _uiState.update { it.copy(pendingBackupPreview = null, restoreSummary = null) }
     }
@@ -766,10 +832,12 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     fun previewCsvImport(uri: Uri) {
         viewModelScope.launch {
             try {
-                val raw = getApplication<Application>().contentResolver.openInputStream(uri)
-                    ?.bufferedReader()?.use { it.readText() }
-                    ?: error("Unable to read CSV file.")
-                val preview = CsvImportExportManager.parseCsvForImport(raw, _uiState.value.entries)
+                val preview = withContext(Dispatchers.IO) {
+                    val raw = getApplication<Application>().contentResolver.openInputStream(uri)
+                        ?.bufferedReader()?.use { it.readText() }
+                        ?: error("Unable to read CSV file.")
+                    CsvImportExportManager.parseCsvForImport(raw, _uiState.value.entries)
+                }
                 _uiState.update { it.copy(csvImportPreview = preview, errorMessage = null) }
             } catch (e: Exception) {
                 _uiState.update { it.copy(errorMessage = e.message ?: "Failed to parse CSV.") }
@@ -784,7 +852,6 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 .filter { !skipDuplicates || !it.isDuplicate }
                 .map { it.entry }
             val count = repository.importCsvEntries(toImport)
-            syncManager.stageEncryptedOutboxEnvelope()
             _uiState.update {
                 it.copy(
                     csvImportPreview = null,
@@ -841,35 +908,6 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun saveSyncConfiguration(
-        enabled: Boolean,
-        endpointUrl: String,
-        authHeader: String,
-        intervalHours: Int,
-    ) {
-        viewModelScope.launch {
-            preferences.updateSyncConfig(enabled, endpointUrl, authHeader, intervalHours)
-            if (enabled && endpointUrl.trim().startsWith("https://")) {
-                SyncWorker.schedule(getApplication(), intervalHours)
-            } else {
-                SyncWorker.cancel(getApplication())
-            }
-            syncManager.refreshStatus()
-            _uiState.update { it.copy(userMessage = "Sync configuration saved.") }
-        }
-    }
-
-    fun triggerManualSync() {
-        viewModelScope.launch {
-            val result = syncManager.syncNow()
-            result.onSuccess { msg ->
-                _uiState.update { it.copy(userMessage = msg, errorMessage = null) }
-            }.onFailure { err ->
-                _uiState.update { it.copy(errorMessage = err.message ?: "Sync failed.") }
-            }
-        }
-    }
-
     fun setAutoLockTimeout(seconds: Int) {
         viewModelScope.launch { preferences.setAutoLockTimeout(seconds) }
     }
@@ -883,6 +921,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setFlagSecureEnabled(enabled: Boolean) {
+        getApplication<Application>()
+            .getSharedPreferences("vaultx_window_prefs", android.content.Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("flag_secure_enabled", enabled)
+            .apply()
         viewModelScope.launch { preferences.setFlagSecureEnabled(enabled) }
     }
 

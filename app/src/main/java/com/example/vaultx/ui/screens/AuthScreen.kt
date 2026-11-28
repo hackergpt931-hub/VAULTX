@@ -56,6 +56,7 @@ fun AuthScreen(
     onUnlockPassword: (CharArray) -> Unit,
     onUnlockRecoveryKey: (String) -> Unit,
     onUnlockBiometric: (FragmentActivity) -> Unit,
+    onClearError: () -> Unit,
 ) {
     val context = LocalContext.current
     val activity = context as? FragmentActivity
@@ -215,7 +216,10 @@ fun AuthScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     TextButton(
-                        onClick = { recoveryMode = !recoveryMode },
+                        onClick = {
+                            recoveryMode = !recoveryMode
+                            onClearError()
+                        },
                         modifier = Modifier.testTag("auth_toggle_recovery_mode"),
                     ) {
                         Text(if (recoveryMode) "Back to Master Password" else "Forgot Master Password? Use Recovery Key")
