@@ -1,0 +1,6 @@
+{
+  "name": "VAULTX",
+  "description": "Privacy-first, offline-first native Android password & security vault with Argon2id key derivation and AES-256-GCM encryption.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
