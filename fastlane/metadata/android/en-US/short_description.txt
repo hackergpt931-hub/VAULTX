@@ -1,0 +1,1 @@
+Offline-first, zero-knowledge encrypted password and secret vault.
