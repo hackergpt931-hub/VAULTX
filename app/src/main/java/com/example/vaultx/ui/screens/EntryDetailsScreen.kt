@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,7 +24,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.Edit
@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +42,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,8 +51,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.VaultMonoTextStyle
 import com.example.vaultx.crypto.PasswordGenerator
@@ -64,7 +68,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun EntryDetailsScreen(
     entry: VaultEntry?,
@@ -99,16 +103,24 @@ fun EntryDetailsScreen(
 
     var revealSecrets by remember(entry.id) { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showDuplicateConfirm by remember { mutableStateOf(false) }
     var showMoveFolderDialog by remember { mutableStateOf(false) }
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val p = entry.payload
     val currentFolderName = folders.firstOrNull { it.id == entry.folderId }?.name
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
+    ) {
         VaultTopBar(
             title = p.title.ifBlank { "Untitled" },
             subtitle = categoryName,
             onNavigateBack = onBack,
             onLockNow = onLockNow,
+            centerTitle = false,
+            scrollBehavior = scrollBehavior,
             actions = {
                 IconButton(
                     onClick = { onToggleFavorite(entry.id) },
@@ -283,37 +295,41 @@ fun EntryDetailsScreen(
                 // Actions Bar
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     OutlinedButton(
                         onClick = { showMoveFolderDialog = true },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                         modifier = Modifier.weight(1f),
                     ) {
                         Icon(Icons.Rounded.DriveFileMove, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Folder")
+                        Text("Move Folder", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                     OutlinedButton(
-                        onClick = { onDuplicate(entry) },
+                        onClick = { showDuplicateConfirm = true },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                         modifier = Modifier
                             .weight(1f)
                             .testTag("details_duplicate_button"),
                     ) {
                         Icon(Icons.Rounded.FileCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Duplicate")
+                        Text("Duplicate", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
-                    OutlinedButton(
-                        onClick = { showDeleteConfirm = true },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("details_delete_button"),
-                    ) {
-                        Icon(Icons.Rounded.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Delete", color = MaterialTheme.colorScheme.error)
-                    }
+                }
+                OutlinedButton(
+                    onClick = { showDeleteConfirm = true },
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f)),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("details_delete_button"),
+                ) {
+                    Icon(Icons.Rounded.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Delete Entry", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false)
                 }
 
                 // Audit Timestamps
@@ -323,9 +339,33 @@ fun EntryDetailsScreen(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(modifier = Modifier.height(48.dp))
+                Spacer(modifier = Modifier.height(64.dp))
             }
         }
+    }
+
+    if (showDuplicateConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDuplicateConfirm = false },
+            title = { Text("Duplicate Entry?") },
+            text = {
+                Text("Create a separate copy of \"${p.title.ifBlank { "this entry" }}\" in your local vault?")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDuplicateConfirm = false
+                        onDuplicate(entry)
+                    },
+                    modifier = Modifier.testTag("confirm_duplicate_button"),
+                ) {
+                    Text("Duplicate")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDuplicateConfirm = false }) { Text("Cancel") }
+            },
+        )
     }
 
     if (showDeleteConfirm) {

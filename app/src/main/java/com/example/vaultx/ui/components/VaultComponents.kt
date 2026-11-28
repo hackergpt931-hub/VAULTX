@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -42,13 +43,16 @@ import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -95,65 +99,100 @@ fun VaultTopBar(
     subtitle: String? = null,
     onNavigateBack: (() -> Unit)? = null,
     onLockNow: (() -> Unit)? = null,
+    centerTitle: Boolean = true,
+    scrollBehavior: TopAppBarScrollBehavior? = null,
     actions: @Composable () -> Unit = {},
 ) {
-    CenterAlignedTopAppBar(
-        colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
-            containerColor = MaterialTheme.colorScheme.background,
-            titleContentColor = MaterialTheme.colorScheme.onBackground,
-        ),
-        navigationIcon = {
-            if (onNavigateBack != null) {
-                IconButton(
-                    onClick = onNavigateBack,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("top_bar_back_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Navigate back",
-                    )
-                }
+    val navIcon: @Composable () -> Unit = {
+        if (onNavigateBack != null) {
+            IconButton(
+                onClick = onNavigateBack,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("top_bar_back_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Navigate back",
+                )
             }
-        },
-        title = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        }
+    }
+    val titleSlot: @Composable () -> Unit = {
+        Column(
+            horizontalAlignment = if (centerTitle) Alignment.CenterHorizontally else Alignment.Start,
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!subtitle.isNullOrBlank()) {
                 Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (!subtitle.isNullOrBlank()) {
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
             }
-        },
-        actions = {
-            actions()
-            if (onLockNow != null) {
-                IconButton(
-                    onClick = onLockNow,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("lock_vault_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Lock,
-                        contentDescription = "Lock vault immediately",
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                }
+        }
+    }
+    val actionsSlot: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
+        actions()
+        if (onLockNow != null) {
+            IconButton(
+                onClick = onLockNow,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("lock_vault_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Lock,
+                    contentDescription = "Lock vault immediately",
+                    tint = MaterialTheme.colorScheme.primary,
+                )
             }
-        },
-    )
+        }
+    }
+
+    Column {
+        if (centerTitle) {
+            CenterAlignedTopAppBar(
+                windowInsets = WindowInsets(0, 0, 0, 0),
+                scrollBehavior = scrollBehavior,
+                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground,
+                ),
+                navigationIcon = navIcon,
+                title = titleSlot,
+                actions = actionsSlot,
+            )
+        } else {
+            TopAppBar(
+                windowInsets = WindowInsets(0, 0, 0, 0),
+                scrollBehavior = scrollBehavior,
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground,
+                ),
+                navigationIcon = navIcon,
+                title = titleSlot,
+                actions = actionsSlot,
+            )
+        }
+        val collapsedFraction = scrollBehavior?.state?.collapsedFraction ?: 0f
+        if (collapsedFraction < 0.98f) {
+            HorizontalDivider(
+                thickness = 0.75.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f * (1f - collapsedFraction)),
+            )
+        }
+    }
 }
 
 @Composable
@@ -173,6 +212,7 @@ fun ClipboardBanner(
             shape = MaterialTheme.shapes.medium,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
             tonalElevation = 6.dp,
+            shadowElevation = 8.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 8.dp)
@@ -449,6 +489,7 @@ fun MessageBanner(
         Surface(
             color = if (isError) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer,
             shape = MaterialTheme.shapes.small,
+            shadowElevation = 6.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 6.dp),

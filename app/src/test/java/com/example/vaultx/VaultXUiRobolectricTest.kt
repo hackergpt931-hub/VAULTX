@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -116,6 +117,38 @@ class VaultXUiRobolectricTest {
         composeRule.onNodeWithTag("clipboard_status_banner").assertIsDisplayed()
 
         composeRule.onNodeWithTag("clear_clipboard_now_button").performClick()
+
+        // Create an entry via FAB, open details, verify Duplicate opens confirmation dialog
+        composeRule.onNodeWithTag("nav_dashboard").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("dashboard_add_fab").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("entry_title_input").performTextInput("Test Portal")
+        composeRule.onNodeWithTag("save_entry_button").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 5000) {
+            composeRule.onAllNodesWithTag("nav_browser").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("nav_browser").performClick()
+        composeRule.waitUntil(timeoutMillis = 5000) {
+            composeRule.onAllNodesWithTag("vault_search_input").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Test Portal").performClick()
+        composeRule.waitUntil(timeoutMillis = 5000) {
+            composeRule.onAllNodesWithTag("details_duplicate_button").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("details_duplicate_button")
+            .performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("confirm_duplicate_button").assertIsDisplayed()
+        composeRule.onNodeWithText("Cancel").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("top_bar_back_button").performClick()
+        composeRule.waitUntil(timeoutMillis = 5000) {
+            composeRule.onAllNodesWithTag("nav_dashboard").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("nav_dashboard").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("lock_vault_button").performClick()
         composeRule.waitForIdle()
 

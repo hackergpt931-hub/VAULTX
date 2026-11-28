@@ -35,31 +35,42 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.vaultx.domain.model.BuiltInCategory
-import com.example.vaultx.domain.model.VaultEntry
 import com.example.vaultx.ui.components.VaultEmptyState
 import com.example.vaultx.ui.components.VaultEntryCard
 import com.example.vaultx.ui.components.VaultTopBar
 import com.example.vaultx.ui.viewmodel.VaultUiState
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
     uiState: VaultUiState,
@@ -77,6 +88,8 @@ fun DashboardScreen(
     val report = uiState.securityReport
     val foldersMap = uiState.folders.associateBy { it.id }
     val categoriesMap = uiState.categories.associateBy { it.id }
+    val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
+    var recentTabIndex by rememberSaveable { mutableIntStateOf(0) }
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -94,21 +107,23 @@ fun DashboardScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .padding(innerPadding)
+                .nestedScroll(scrollBehavior.nestedScrollConnection),
         ) {
             VaultTopBar(
-            title = "VAULTX",
-            subtitle = "${summary.totalItems} encrypted items",
-            onLockNow = onLockNow,
-            actions = {
-                IconButton(
-                    onClick = onOpenSettings,
-                    modifier = Modifier.testTag("dashboard_settings_button"),
-                ) {
-                    Icon(Icons.Rounded.Settings, contentDescription = "Settings")
-                }
-            },
-        )
+                title = "VAULTX",
+                subtitle = "${summary.totalItems} encrypted items",
+                onLockNow = onLockNow,
+                scrollBehavior = scrollBehavior,
+                actions = {
+                    IconButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier.testTag("dashboard_settings_button"),
+                    ) {
+                        Icon(Icons.Rounded.Settings, contentDescription = "Settings")
+                    }
+                },
+            )
 
         LazyColumn(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
@@ -342,28 +357,40 @@ fun DashboardScreen(
                     }
                 }
 
-                if (summary.recentlyAdded.isNotEmpty()) {
+                val recentEntries = if (recentTabIndex == 0) summary.recentlyAccessed else summary.recentlyAdded
+                if (summary.recentlyAccessed.isNotEmpty() || summary.recentlyAdded.isNotEmpty()) {
                     item {
-                        SectionHeader(title = "Recently Added", count = summary.recentlyAdded.size)
-                    }
-                    items(summary.recentlyAdded, key = { "add_${it.id}" }) { entry ->
-                        Box(modifier = Modifier.widthIn(max = 680.dp)) {
-                            VaultEntryCard(
-                                entry = entry,
-                                categoryLabel = categoriesMap[entry.categoryId]?.name ?: "Item",
-                                folderName = entry.folderId?.let { foldersMap[it]?.name },
-                                onClick = { onOpenEntry(entry.id) },
-                                onToggleFavorite = { onToggleFavorite(entry.id) },
-                            )
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .widthIn(max = 680.dp)
+                                .fillMaxWidth()
+                                .padding(top = 6.dp),
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("Recent Activity", style = MaterialTheme.typography.titleMedium)
+                                TextButton(onClick = { onOpenCategories(emptySet()) }) {
+                                    Text("View All (${summary.totalItems})", maxLines = 1, softWrap = false)
+                                }
+                            }
+                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                val recentTabs = listOf("Recently Accessed", "Recently Added")
+                                recentTabs.forEachIndexed { index, label ->
+                                    SegmentedButton(
+                                        selected = recentTabIndex == index,
+                                        onClick = { recentTabIndex = index },
+                                        shape = SegmentedButtonDefaults.itemShape(index = index, count = recentTabs.size),
+                                        label = { Text(label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
+                                    )
+                                }
+                            }
                         }
                     }
-                }
-
-                if (summary.recentlyAccessed.isNotEmpty()) {
-                    item {
-                        SectionHeader(title = "Recently Accessed", count = summary.recentlyAccessed.size)
-                    }
-                    items(summary.recentlyAccessed, key = { "acc_${it.id}" }) { entry ->
+                    items(recentEntries.take(3), key = { "recent_${recentTabIndex}_${it.id}" }) { entry ->
                         Box(modifier = Modifier.widthIn(max = 680.dp)) {
                             VaultEntryCard(
                                 entry = entry,

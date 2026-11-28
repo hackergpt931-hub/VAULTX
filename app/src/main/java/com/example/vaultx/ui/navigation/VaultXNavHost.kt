@@ -6,10 +6,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Dashboard
@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -169,6 +170,13 @@ fun VaultXNavHost(
         }
     }
 
+    LaunchedEffect(uiState.userMessage, uiState.errorMessage) {
+        if (uiState.userMessage != null && uiState.errorMessage == null) {
+            kotlinx.coroutines.delay(3500)
+            viewModel.consumeMessages()
+        }
+    }
+
     val showTopLevelChrome = uiState.lockState == VaultLockState.UNLOCKED &&
         topLevelTabs.any { it.route == currentRoute }
 
@@ -214,22 +222,16 @@ fun VaultXNavHost(
                     }
                 }
 
-                Column(modifier = Modifier.weight(1f).fillMaxSize()) {
-                    MessageBanner(
-                        message = uiState.errorMessage ?: uiState.userMessage,
-                        isError = uiState.errorMessage != null,
-                        onDismiss = { viewModel.consumeMessages() },
-                    )
-                    ClipboardBanner(
-                        status = uiState.clipboardStatus,
-                        onClearNow = { viewModel.clearClipboardNow() },
-                    )
+                val hasFloatingActionButton = currentRoute == VaultRoutes.DASHBOARD ||
+                    currentRoute == VaultRoutes.BROWSER ||
+                    currentRoute == VaultRoutes.SECURE_NOTES
 
-                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        NavHost(
-                            navController = navController,
-                            startDestination = VaultRoutes.SPLASH,
-                        ) {
+                Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+                    NavHost(
+                        navController = navController,
+                        startDestination = VaultRoutes.SPLASH,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
                             composable(VaultRoutes.SPLASH) {
                                 SplashScreen()
                             }
@@ -479,6 +481,25 @@ fun VaultXNavHost(
                                 )
                             }
                         }
+
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .widthIn(max = 600.dp)
+                            .padding(
+                                end = if (hasFloatingActionButton) 72.dp else 0.dp,
+                                bottom = 4.dp,
+                            ),
+                    ) {
+                        MessageBanner(
+                            message = uiState.errorMessage ?: uiState.userMessage,
+                            isError = uiState.errorMessage != null,
+                            onDismiss = { viewModel.consumeMessages() },
+                        )
+                        ClipboardBanner(
+                            status = uiState.clipboardStatus,
+                            onClearNow = { viewModel.clearClipboardNow() },
+                        )
                     }
                 }
             }

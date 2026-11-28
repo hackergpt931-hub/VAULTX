@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,12 +18,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.vaultx.domain.model.BuiltInCategory
@@ -39,6 +43,7 @@ import com.example.vaultx.ui.components.VaultEmptyState
 import com.example.vaultx.ui.components.VaultEntryCard
 import com.example.vaultx.ui.components.VaultTopBar
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SecureNotesScreen(
     allEntries: List<VaultEntry>,
@@ -53,6 +58,7 @@ fun SecureNotesScreen(
 
     var query by remember { mutableStateOf("") }
     val foldersMap = folders.associateBy { it.id }
+    val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
 
     val notes = remember(allEntries, query) {
         val q = query.trim().lowercase()
@@ -68,12 +74,15 @@ fun SecureNotesScreen(
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             VaultTopBar(
                 title = "Secure Notes",
                 subtitle = "${notes.size} encrypted notes",
                 onNavigateBack = onBack,
                 onLockNow = onLockNow,
+                scrollBehavior = scrollBehavior,
             )
         },
         floatingActionButton = {

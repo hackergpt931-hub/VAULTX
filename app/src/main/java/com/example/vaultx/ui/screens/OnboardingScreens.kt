@@ -15,8 +15,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -45,6 +47,7 @@ import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -54,7 +57,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,12 +68,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import com.example.ui.theme.VaultMonoTextStyle
@@ -139,7 +144,7 @@ fun WelcomeScreen(
     onCreateVault: () -> Unit,
     onRestoreBackup: () -> Unit,
 ) {
-    Scaffold { innerPadding ->
+    Scaffold(contentWindowInsets = WindowInsets(0, 0, 0, 0)) { innerPadding ->
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
@@ -258,6 +263,7 @@ private fun WelcomePillarCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VaultSetupScreen(
     selectedKdf: KdfParams,
@@ -266,9 +272,17 @@ fun VaultSetupScreen(
     onBack: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            VaultTopBar(title = "Vault Setup", subtitle = "Step 1 of 4", onNavigateBack = onBack)
+            VaultTopBar(
+                title = "Vault Setup",
+                subtitle = "Step 1 of 4",
+                onNavigateBack = onBack,
+                scrollBehavior = scrollBehavior,
+            )
         },
     ) { innerPadding ->
         Column(
@@ -381,6 +395,7 @@ private fun KdfOptionCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MasterPasswordCreateScreen(
     isBusy: Boolean,
@@ -393,6 +408,7 @@ fun MasterPasswordCreateScreen(
     var confirmPassword by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
     var acknowledgedNoBypass by remember { mutableStateOf(false) }
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
     val strength = remember(password) { PasswordGenerator.analyzeStrength(password) }
     val meetsMinLength = password.length >= 10
@@ -400,8 +416,15 @@ fun MasterPasswordCreateScreen(
     val canSubmit = meetsMinLength && passwordsMatch && acknowledgedNoBypass && !isBusy
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            VaultTopBar(title = "Create Master Password", subtitle = "Step 2 of 4", onNavigateBack = onBack)
+            VaultTopBar(
+                title = "Create Master Password",
+                subtitle = "Step 2 of 4",
+                onNavigateBack = onBack,
+                scrollBehavior = scrollBehavior,
+            )
         },
     ) { innerPadding ->
         Column(
@@ -523,6 +546,7 @@ fun MasterPasswordCreateScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RecoverySetupScreen(
     recoveryKey: String,
@@ -532,6 +556,7 @@ fun RecoverySetupScreen(
 ) {
     val context = LocalContext.current
     var savedOrCopied by remember { mutableStateOf(false) }
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
     val exportKitLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/plain"),
@@ -547,8 +572,14 @@ fun RecoverySetupScreen(
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            VaultTopBar(title = "Recovery Kit", subtitle = "Step 3 of 4")
+            VaultTopBar(
+                title = "Recovery Kit",
+                subtitle = "Step 3 of 4",
+                scrollBehavior = scrollBehavior,
+            )
         },
     ) { innerPadding ->
         Column(
@@ -587,25 +618,34 @@ fun RecoverySetupScreen(
                             modifier = Modifier.testTag("recovery_key_text"),
                         )
                         Spacer(modifier = Modifier.height(14.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
                             OutlinedButton(
                                 onClick = {
                                     onCopyRecoveryKey(recoveryKey)
                                     savedOrCopied = true
                                 },
-                                modifier = Modifier.testTag("copy_recovery_key_button"),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("copy_recovery_key_button"),
                             ) {
                                 Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Copy Key")
+                                Text("Copy Key", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                             }
                             OutlinedButton(
                                 onClick = { exportKitLauncher.launch("vaultx-recovery-kit.txt") },
-                                modifier = Modifier.testTag("export_recovery_kit_button"),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("export_recovery_kit_button"),
                             ) {
                                 Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Export Kit")
+                                Text("Export Kit", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -643,6 +683,7 @@ fun RecoverySetupScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BiometricSetupScreen(
     biometricAvailable: Boolean,
@@ -652,10 +693,17 @@ fun BiometricSetupScreen(
 ) {
     val context = LocalContext.current
     val activity = context as? FragmentActivity
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            VaultTopBar(title = "Biometric Unlock", subtitle = "Step 4 of 4")
+            VaultTopBar(
+                title = "Biometric Unlock",
+                subtitle = "Step 4 of 4",
+                scrollBehavior = scrollBehavior,
+            )
         },
     ) { innerPadding ->
         Column(
